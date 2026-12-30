@@ -13,6 +13,7 @@ from itertools import count
 from typing import TYPE_CHECKING, ClassVar
 
 from tcv.lingua import M_, Testo
+from tcv.prove import formule
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
@@ -74,6 +75,8 @@ class Cammino:
         self.finita: Stato | None = None   # lo stato alla fine del corpo, se ci si arriva
         self.cambiate_dentro = tutto.cambiate_dentro(funzione.node if funzione else modulo.tree)
         self.attese: set[int] = set()   # chiamate con `await` davanti
+        self.osserva: tuple[str, str] | None = None   # ("self", "radice"): cosa si scrive in quel campo, percorrendo la funzione
+        self.osservati: list[Valore] = []
 
     # -------------------------------------------------------------- strumenti
     def nuovo(self) -> Valore:
@@ -290,18 +293,21 @@ class Cammino:
     def _i_ciclo(self, s, stato: Stato) -> Stato | None:
         testa = stato.copia()
         usciti: list[Stato] = []
+        giri: list[Stato] = []
         for giro in range(MAX_GIRI + 1):
             self.cicli.append(([], []))
             dentro = self._entra(s, testa.copia())
             fine = self.blocco(s.body, dentro)
             usciti, seguiti = self.cicli.pop()
-            nuova = unisci_stati([stato, *(_dimentica(x) for x in (fine, *seguiti) if x is not None)])
+            giri = [x for x in (fine, *seguiti) if x is not None]
+            nuova = unisci_stati([stato, *(_dimentica(x, stato) for x in giri)])
             if nuova is None or nuova == testa:
                 break
             testa = nuova if giro < MAX_GIRI - 1 else self._ignora_i_cambiati(s, stato)
         finito = self._finisce(s, testa)
+        formule.dopo_il_giro(self, s, giri, finito)
         dopo = self.blocco(s.orelse, finito) if s.orelse else finito
-        return unisci_stati([dopo, *(_dimentica(x) for x in usciti)])
+        return unisci_stati([dopo, *(_dimentica(x, stato) for x in usciti)])
 
     def _entra(self, s, stato: Stato) -> Stato | None:
         if isinstance(s, ast.While):
@@ -349,6 +355,8 @@ class Cammino:
             self.aggiungi(dove.value, v, stato, dove.slice)
         elif isinstance(dove, ast.Attribute):
             self.val(dove.value, stato)
+            if self.osserva == (_dotted(dove.value), dove.attr):
+                self.osservati.append(stato.visto(v))
             if isinstance(dove.value, ast.Name) and any(isinstance(a, Oggetto) and a.tipo == "campi"
                                                         for a in stato.nomi.get(dove.value.id, ())):
                 stato.nomi[dove.value.id] = IGNOTO
@@ -476,6 +484,8 @@ class Cammino:
         if isinstance(destro, ast.Attribute) and destro.attr == "parents" and self.affidabile(self.val(test.left, stato)):
             self.dentro(destro.value, test.left, test, stato)
             return
+        if isinstance(test.left, ast.Call) and len(test.left.args) == 1 and _dotted(test.left.func) == "type":
+            formule.nodo_ammesso(self, test.left.args[0], destra, test, stato)
         if all(isinstance(a, Elenco) and testi(a.chiavi if a.chiavi is not None else a.elementi) is not None for a in destra):
             nome = _dotted(destro if not isinstance(destro, ast.Call) else destro.func) or ""
             testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if nome else \
@@ -681,6 +691,22 @@ class Cammino:
         for p in prove:
             if p.come != "senza":
                 self.prova_su(giro.iter, Prova("elementi", p.motivi, interne=(p,)), stato)
+        formule.tutti_ammessi(self, giro.iter, prove, stato)
+
+    def trovato(self, e: ast.Call, stato: Stato) -> None:
+        """`next((x for x in ELENCO if x == q), None)` ha trovato qualcosa: il controllo dell'`if` e' passato."""
+        g = e.args[0]
+        if not isinstance(g, (ast.GeneratorExp, ast.ListComp)) or len(g.generators) != 1:
+            return
+        giro = g.generators[0]
+        dentro: Stato | None = stato.copia()
+        self.assegna(giro.target, self._fresco(elementi_di(self.val(giro.iter, stato))), dentro)
+        for test in giro.ifs:
+            dentro = self.raffina(test, dentro, True) if dentro is not None else None
+        if dentro is not None:
+            suoi = {n.id for n in ast.walk(giro.target) if isinstance(n, ast.Name)}
+            stato.nomi.update({n: v for n, v in dentro.nomi.items() if n in stato.nomi and n not in suoi})
+            self._porta_i_fatti(dentro, stato)
 
     # -------------------------------------------------------------- espressioni
     def annota(self, e: ast.AST, v: Valore) -> None:
@@ -795,8 +821,25 @@ class Cammino:
             for x in (e.slice.lower, e.slice.upper, e.slice.step):
                 if x is not None:
                     self.val(x, stato)
-            return conserva(base, ("caratteri", "nome", "html")) if all(isinstance(a, tuple) for a in base) else base
+            return self._fetta(e.slice, base, stato) if all(isinstance(a, tuple) for a in base) else base
         return self.lib.elemento(self, e, base, self.val(e.slice, stato), stato)
+
+    def _fetta(self, s: ast.Slice, base: Valore, stato: Stato) -> Valore:
+        """`grezzo[32:]`: lo stesso pezzo ogni volta che si legge, se i numeri sono scritti nel codice."""
+        v = conserva(base, ("caratteri", "nome", "html"))
+        a, b = next(iter(base)), next(iter(v))
+        estremi = [self._estremo(x, stato) for x in (s.lower, s.upper, s.step)]
+        if len(base) != 1 or len(a) != 1 or not isinstance(a[0], Dato) or a[0].chi is None or None in estremi:
+            return v
+        return frozenset({(replace(b[0], chi=("fetta", a[0].chi, *estremi)),)})
+
+    def _estremo(self, e: ast.expr | None, stato: Stato) -> str | None:
+        """Il numero di una fetta com'e' scritto; vuoto se manca, None se non si conosce."""
+        if e is None:
+            return ""
+        meno = isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
+        noti = testi(self.val(e.operand if isinstance(e, ast.UnaryOp) and meno else e, stato)) or []
+        return ("-" if meno else "") + noti[0] if len(noti) == 1 else None
 
     def _e_lista(self, e, stato: Stato) -> Valore:
         valori = []
@@ -910,9 +953,9 @@ class Cammino:
         return frozenset({Oggetto("tupla", tuple(stato.visto(self.val(x, stato)) for x in e.elts))})
 
 
-def _dimentica(s: Stato) -> Stato:
-    """Alla fine di un giro: i valori tengono le prove, ma non si riconoscono piu' nel giro dopo."""
-    return Stato({n: anonimo(s.visto(v)) for n, v in s.nomi.items()},
+def _dimentica(s: Stato, prima: Stato) -> Stato:
+    """Alla fine di un giro: i valori tengono le prove, ma quelli cambiati nel giro non si riconoscono piu' in quello dopo."""
+    return Stato({n: v if prima.nomi.get(n) == v else anonimo(s.visto(v)) for n, v in s.nomi.items()},
                  {k: v for k, v in s.fatti.items()}, {})
 
 

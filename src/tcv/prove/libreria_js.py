@@ -27,6 +27,7 @@ from tcv.prove.dominio import (
     Prova,
     Stato,
     Valore,
+    con_la_barra,
     concatena,
     conserva,
     dato,
@@ -52,6 +53,7 @@ from tcv.prove.libreria import (
     numerico,
     parte_di_indirizzo,
 )
+from tcv.tools.flow_base import _class_end
 
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
@@ -86,7 +88,9 @@ ESCAPE = {"escape-html": "html", "lodash.escape": "html", "he.encode": "html", "
           "sqlstring.escapeId": "sql", "pg.escapeIdentifier": "sql", "pg.escapeLiteral": "sql", "pg-format.ident": "sql",
           "pg-format.literal": "sql", "shell-quote.quote": "shell", "shell-escape": "shell", "shescape.quote": "shell",
           "path.basename": "nome", "path.posix.basename": "nome", "path.win32.basename": "nome", "path.extname": "estensione",
-          "sanitize-filename": "nome-pulito", "@sindresorhus/slugify": "slug"}
+          "sanitize-filename": "nome-pulito", "@sindresorhus/slugify": "slug",
+          "lodash.escapeRegExp": "regex", "lodash.escaperegexp": "regex", "escape-string-regexp": "regex", "RegExp.escape": "regex",
+          "regexp.escape": "regex"}
 _DICE: dict[str, Callable[[str], Testo]] = {
     "html": lambda f: M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=f),
     "html-pulito": lambda f: M_("{funzione} toglie dalla pagina cio' che si puo' eseguire", funzione=f),
@@ -96,6 +100,7 @@ _DICE: dict[str, Callable[[str], Testo]] = {
     "estensione": lambda f: M_("{funzione} tiene solo l'estensione del file", funzione=f),
     "nome-pulito": lambda f: M_("{funzione} tiene solo un nome di file innocuo", funzione=f),
     "slug": lambda f: M_("{funzione} lascia solo lettere, cifre e trattini", funzione=f),
+    "regex": lambda f: M_("{funzione} protegge i segni speciali delle espressioni regolari", funzione=f),
 }
 # isX(testo) della libreria validator e di express-validator: cosa e' provato quando rispondono si'.
 CONTROLLI: dict[str, tuple[str, str]] = {
@@ -203,7 +208,7 @@ def _parte_di_un_indirizzo(c: CamminoJs, o: Oggetto, dati: Valore, nome: str) ->
     if nome in SITO:
         return frozenset({Oggetto(nome, dati)})
     if nome == "pathname":
-        return pezzo_di_indirizzo("percorso-di", "", dati) or dato(None, testo=True)
+        return con_la_barra(pezzo_di_indirizzo("percorso-di", "", dati) or dato(None, testo=True), dati)
     if nome == "protocol":
         return frozenset({Oggetto("protocollo", dati)})
     if nome == "searchParams":
@@ -593,6 +598,9 @@ def _stesso_testo(c: CamminoJs, base: Valore) -> Valore:
 def _replace(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore:
     """`x.replace(/</g, "&lt;")`, `x.replace(/[^a-z]/gi, "")`. Senza la g cambia solo la prima volta: non prova niente."""
     modello = _tolto_ovunque(m, next(iter(args[0]))) if len(args[0]) == 1 else None
+    if modello is not None and testi(args[1]) in (["\\$&"], ["\\$1"]) and _tutti_i_segni(modello):
+        prova = Prova("regex", (c.perche(e, _DICE["regex"]("replace")),))
+        return base if all(_inerte(a) for a in base) else dato(next(iter(c.nuovo()))[0].chi, prova, testo=True)
     nuovi = _messi_al_posto(c, e.args[1], args[1], modello, stato) if modello is not None else None
     if modello is None or nuovi is None:
         return dato(None, testo=True)
@@ -611,6 +619,17 @@ def _replace(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore]
         tiene = [p for p in vecchie if _resta(p, messi, ("caratteri", "nome"))]
         out.append(dato(next(iter(c.nuovo()))[0].chi, *dict.fromkeys([*tiene, *prove]), testo=True))
     return unione(out)
+
+
+def _tutti_i_segni(modello: str) -> bool:
+    """`[.*+?^${}()|[\\]\\\\]`: la classe tiene tutti i segni che in un'espressione regolare hanno un senso."""
+    classe = modello[1:-1] if modello.startswith("([") and modello.endswith("])") else modello
+    if not classe.startswith("[") or _class_end(classe, 0) != len(classe) - 1:
+        return False
+    try:
+        return all(re.fullmatch(classe, x) for x in ".*+?^${}()|[]\\")
+    except re.error:
+        return False
 
 
 def _resta(p: Prova, messi: set[str], forme: tuple[str, ...]) -> bool:

@@ -806,7 +806,21 @@ class ProvePython:
                     return IGNOTO
                 v = fine.visto(dentro.val(s.value, fine))
                 return IGNOTO if any(isinstance(a, Elenco) for a in v) and self.cambiamenti.campo(init.module, nome, s.value) else v
-        return IGNOTO
+        return self._scritto_piu_dentro(cls, init, nome)
+
+    def _scritto_piu_dentro(self, cls: str, init: Function, nome: str) -> Valore:
+        """`campi, self.formula = FORMULE[nome]`, anche dentro un try o un if di `__init__`."""
+        suo = self.an.classes[cls].node
+        if suo is None or self.legami_di(suo).get(nome):   # la classe ha gia' un valore: resta quello, su qualche strada
+            return IGNOTO
+        dentro = self.PERCORSO(self, init.module, init, registra=False, livello=1)
+        dentro.osserva = (init.params[0], nome)
+        valori, fatti = self._dai_chiamanti(dentro, init)
+        stato = Stato({n: valori.get(n, IGNOTO) for n in init.params}, dict(fatti))
+        stato.nomi[init.params[0]] = frozenset({Oggetto("istanza", cls)})
+        dentro.blocco(init.node.body, stato)
+        v = unione(dentro.osservati) if dentro.osservati else IGNOTO
+        return v if all(isinstance(a, tuple) for a in v) else IGNOTO
 
     def campo_comune(self, c: Cammino, oggetto: str, nome: str) -> Valore:
         """`g.anno` di Flask: cio' che ci mettono tutti quelli che ci scrivono (un decoratore, before_request)."""
@@ -846,7 +860,7 @@ class ProvePython:
 
     def _volte_scritto(self, mod: Module, nome: str) -> int:
         """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome."""
-        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
+        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))|\bsetattr\([^\n]*[\"']{re.escape(nome)}[\"']")
         return sum(len(scrive.findall(r)) for r in self._righe_con(mod, nome))
 
     def _sorgente_di(self, c: Class) -> list[str]:

@@ -22,7 +22,8 @@ from tcv.tools.flow_base import EXTRA_CHARS, anchored_chars, contesto_html
 # "cartella": svuotare, elencare o creare cartelle, dove anche un nome come ".." fa danno.
 # "argomento": un pezzo di comando che la shell legge dopo altri. "external": un indirizzo aperto con il programma di sistema, dove conta il protocollo;
 # "external-sito": una pagina caricata nella finestra del programma, dove conta anche il sito.
-TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external", "external-sito", "argomento")
+TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external", "external-sito", "argomento",
+        "regex")
 MAX_VARIANTI = 12
 SITO = {"hostname", "host", "netloc", "origin"}
 RICHIESTA = "richiesta"
@@ -46,7 +47,9 @@ class Prova:
     puo' essere ".."), nome-pulito (mai ".."), dentro (percorso controllato dentro una cartella), senza (non contiene
     `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), testo (non e' una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
     (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), protocollo (http, https o mailto), interno
-    (indirizzo del programma stesso), firmato (scritto dal programma: la firma e' controllata), elementi (ogni elemento ha le prove `interne`)."""
+    (indirizzo del programma stesso), firmato (scritto dal programma: la firma e' controllata), elementi (ogni elemento ha le prove `interne`),
+    regex (i segni speciali delle espressioni regolari protetti), barra (il percorso di un indirizzo che ha un sito:
+    comincia con una barra), nodo e calcolo (un pezzo di una formula, e la formula intera, con dentro solo conti)."""
     come: str
     motivi: tuple[Motivo, ...] = ()
     simboli: str = ""
@@ -329,6 +332,14 @@ def pezzo_di_indirizzo(quale: str, tipo: str, dati) -> Valore | None:
     return dato((quale, tipo, k) if quale == "sito-di" else (quale, k), testo=True)
 
 
+def con_la_barra(percorso: Valore, dati) -> Valore:
+    """Il percorso di un indirizzo di cui si e' controllato il sito: comincia con una barra, o e' vuoto."""
+    siti = [a for a in dati if testo_scritto(a) != ""] if isinstance(dati, frozenset) else []
+    if not siti or not all(isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and any(True for _ in _con(a[0], "host")) for a in siti):
+        return percorso
+    return frozenset((replace(a[0], prove=(*a[0].prove, Prova("barra"))),) for a in percorso)
+
+
 def _di_chi(chi: Hashable) -> Hashable:
     """String(x) e x sono lo stesso testo: cio' che si prova dell'uno vale per l'altro."""
     return chi[1] if isinstance(chi, tuple) and len(chi) == 2 and chi[0] == "testo" else chi
@@ -348,10 +359,10 @@ def e_testo(d: Dato) -> bool:
 
 
 def parla_di(k: Hashable, chi: Hashable) -> bool:
-    """La chiave (o un suo pezzo) e' un campo di quell'oggetto."""
+    """La chiave (o un suo pezzo) e' un campo di quell'oggetto, o una sua fetta."""
     if not isinstance(k, tuple):
         return False
-    return (len(k) == 3 and k[0] == "campo" and k[1] == chi) or any(parla_di(x, chi) for x in k)
+    return (len(k) > 2 and k[0] in ("campo", "fetta") and k[1] == chi) or any(parla_di(x, chi) for x in k)
 
 
 def unisci_stati(stati: list[Stato | None]) -> Stato | None:
@@ -549,6 +560,11 @@ def _solo_inerti(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _pezzo_per_pezzo(a, lambda d, i: None)
 
 
+def _eseguito(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """eval(formula): va bene anche una formula controllata nodo per nodo (formule.py), da sola."""
+    return _pezzo_per_pezzo(a, lambda d, i: next((p.motivi for p in _con(d, "calcolo")), None) if len(a) == 1 else None)
+
+
 def _ricostruito(a: Pezzi) -> tuple[Motivo, ...] | None:
     """pickle.loads(dati): va bene anche cio' che il programma ha scritto e firmato."""
     return _pezzo_per_pezzo(a, lambda d, i: next((p.motivi for p in _con(d, "firmato")), None) if len(a) == 1 else None)
@@ -556,7 +572,7 @@ def _ricostruito(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 def _calcolo(a: Pezzi) -> tuple[Motivo, ...] | None:
     """eval() di soli numeri e segni: senza lettere, quadre e virgolette JavaScript puo' solo fare un conto."""
-    if any(isinstance(p, str) and not re.fullmatch(r"[\s();]*(?:return\b)?[\s();]*", p) for p in a):
+    if any(isinstance(p, str) and not re.fullmatch(r"""[\s();]*(?:(["'])use strict\1[\s;]*)?(?:return\b)?[\s();]*""", p) for p in a):
         return _solo_inerti(a)
     return _pezzo_per_pezzo(a, lambda d, i: next((p.motivi for p in _con(d, "caratteri") if p.interne and set(p.simboli) <= set("+-*/%(). \t\n\r\f\v")), None))
 
@@ -618,7 +634,7 @@ def _indirizzo_con_segni(a: Pezzi) -> str:
             out.append(p.replace(GIUNTO, "/"))
         elif inerte(p) is not None:
             out.append("x")
-        elif i and _dello_stesso_indirizzo(a[i - 1], p):   # il percorso di un indirizzo con un sito comincia con una barra
+        elif i and (any(True for _ in _con(p, "barra")) or _dello_stesso_indirizzo(a[i - 1], p)):   # il percorso di un indirizzo con un sito comincia con una barra
             out.append("/" + IGNOTO_QUI)
         else:
             out.append(IGNOTO_QUI)
@@ -738,8 +754,17 @@ def _modello(a: Pezzi) -> tuple[Motivo, ...] | None:
     return () if _html((*pezzi, testo[fine:])) is not None else None
 
 
+# --- espressioni regolari
+def _regex(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """`new RegExp("^" + escape(x))`: il dato cerca se stesso. Con un gruppo ripetuto, scritto nel codice, la ricerca puo'
+    essere lenta lo stesso: non si dice niente."""
+    if re.search(r"\)(?:[*+]|\{\d*,)", "".join(p if isinstance(p, str) else "x" for p in a)):
+        return None
+    return _pezzo_per_pezzo(a, lambda d, i: _con_simboli(d, EXTRA_CHARS["regex"]) or next((p.motivi for p in _con(d, "regex")), None))
+
+
 _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
-    "shell": _shell, "code": _solo_inerti, "deserialization": _ricostruito, "sql": _sql, "path": _percorso,
+    "regex": _regex, "shell": _shell, "code": _eseguito, "deserialization": _ricostruito, "sql": _sql, "path": _percorso,
     "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external, "external-sito": _external_sito,
     "argomento": _argomento, "modello": _modello, "calcolo": _calcolo,
 }
@@ -750,6 +775,7 @@ DAL_MODELLO = M_("il modello e' scritto nel codice e il dato ci passa come varia
 _TUTTO_SCRITTO = {
     "sql": M_("il testo della query e' scritto tutto nel codice: nessun pezzo arriva da fuori"),
     "shell": M_("il comando e' scritto tutto nel codice: nessun pezzo arriva da fuori"),
+    "code": M_("cio' che viene eseguito e' scritto tutto nel codice: nessun pezzo arriva da fuori"),
     "url": M_("l'indirizzo comincia con un sito scritto nel codice: chi sta fuori non sceglie dove si va"),
     "redirect": M_("la destinazione comincia con un percorso o un sito scritto nel codice: chi sta fuori non sceglie "
                    "dove si va"),

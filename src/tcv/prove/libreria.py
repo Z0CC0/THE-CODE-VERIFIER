@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove import espressioni, firme, moduli
+from tcv.prove import espressioni, firme, formule, moduli
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
@@ -24,6 +24,7 @@ from tcv.prove.dominio import (
     Prova,
     Stato,
     Valore,
+    con_la_barra,
     concatena,
     conserva,
     dato,
@@ -80,7 +81,7 @@ ESCAPE = {"markupsafe.escape": "html", "flask.escape": "html", "jinja2.escape": 
           "django.utils.text.get_valid_filename": "nome-pulito", "os.path.basename": "nome", "ntpath.basename": "nome",
           "posixpath.basename": "nome", "flask.url_for": "interno", "django.urls.reverse": "interno",
           "quart.url_for": "interno", "django.shortcuts.resolve_url": "", "psycopg2.extensions.quote_ident": "sql",
-          "django.utils.text.slugify": "slug", "slugify.slugify": "slug"}
+          "django.utils.text.slugify": "slug", "slugify.slugify": "slug", "re.escape": "regex"}
 STESSE = {"lower", "upper", "casefold", "strip", "lstrip", "rstrip", "title", "capitalize", "swapcase", "encode",
           "decode", "expandtabs", "removesuffix", "removeprefix", "as_posix", "__str__", "copy", "get_secret_value"}
 COME_SCRITTO = {"utf-8", "utf8", "ascii", "latin-1", "latin1", "iso-8859-1", "cp1252"}
@@ -121,7 +122,7 @@ def oggetto(c: Cammino, pieno: str, e: ast.AST) -> Valore | None:
         return provato("programma")
     if pieno.startswith("string.") and isinstance(noto := getattr(string, pieno[7:], None), str):
         return scritto(noto)
-    return None
+    return formule.tipo_di_nodo(pieno)
 
 
 def _app_del_progetto(c: Cammino, e: ast.expr, stato: Stato) -> bool:
@@ -167,7 +168,7 @@ def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | 
     if o.tipo == "indirizzo":
         if e.attr in ("hostname", "netloc", "host"):
             return frozenset({Oggetto(e.attr, o.dati)})
-        return pezzo_di_indirizzo("percorso-di", "", o.dati) if e.attr == "path" else None
+        return con_la_barra(pezzo_di_indirizzo("percorso-di", "", o.dati) or c.nuovo(), o.dati) if e.attr == "path" else None
     if o.tipo == "valore-di-elenco" and e.attr in ("value", "name"):
         return o.dati if isinstance(o.dati, frozenset) else None
     if o.tipo == "campi" and isinstance(o.dati, tuple):
@@ -456,6 +457,7 @@ def _protetto(c: Cammino, e: ast.Call, nome: str, come: str, args: list[Valore],
         "interno": M_("{funzione} costruisce un indirizzo del sito stesso", funzione=nome),
         "sql": M_("{funzione} protegge il nome per la query", funzione=nome),
         "html-pulito": M_("{funzione} toglie dalla pagina cio' che si puo' eseguire", funzione=nome),
+        "regex": M_("{funzione} protegge i segni speciali delle espressioni regolari", funzione=nome),
     }.get(come) or M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=nome))
 
 
@@ -567,6 +569,8 @@ def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
         return args[0]
     if nome == "re.sub" and len(e.args) == 3 and not kw:
         return _ripulito(c, e)
+    if nome in ("ast.parse", "compile") and args:
+        return formule.albero(c, args[0]) if nome == "ast.parse" else formule.compilato(c, args[0])
     return _su_elenchi(c, e, nome, args, kw)
 
 
@@ -794,7 +798,9 @@ _CONFRONTA = ("fullmatch", "match", "search")
 
 
 def da_confronto(nome: str | None, e: ast.Call) -> bool:
-    """Una funzione che da' None quando il controllo non passa (re.fullmatch, un modello compilato)."""
+    """Una funzione che da' None quando il controllo non passa (re.fullmatch, un modello compilato, `next(..., None)`)."""
+    if nome == "next":
+        return len(e.args) == 2 and isinstance(e.args[1], ast.Constant) and e.args[1].value is None
     return nome in ("re.fullmatch", "re.match", "re.search") or (isinstance(e.func, ast.Attribute) and e.func.attr in _CONFRONTA)
 
 
@@ -832,12 +838,16 @@ def controlla(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
     """Il controllo ha detto di si': cosa si sa adesso."""
     if nome == "all" and len(e.args) == 1:
         c.ogni_elemento(e.args[0], stato, True)
+    elif nome == "next" and da_confronto(nome, e):
+        c.trovato(e, stato)
     elif da_confronto(nome, e):
         _espressione_regolare(c, e, nome, stato)
     elif nome == "isinstance" and len(e.args) == 2:
         tipi = e.args[1].elts if isinstance(e.args[1], ast.Tuple) else [e.args[1]]
         if tipi and all(_dotted(t) in ("int", "float", "bool", "uuid.UUID", "datetime.date", "datetime.datetime") for t in tipi):
             c.prova_su(e.args[0], Prova("numero", (c.perche(e, M_("controllato con isinstance: e' un numero")),)), stato)
+        else:
+            formule.nodo_ammesso(c, e.args[0], c.val(e.args[1], stato), e, stato)
     elif nome in ("django.utils.http.url_has_allowed_host_and_scheme", "django.utils.http.is_safe_url"):
         campi = {k.arg: k.value for k in e.keywords}
         dove, siti = campi.get("url", e.args[0] if e.args else None), campi.get("allowed_hosts", e.args[1] if len(e.args) > 1 else None)

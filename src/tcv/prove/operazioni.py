@@ -25,6 +25,7 @@ from tcv.prove.firme import AMBIENTI
 from tcv.tools.flow import (
     CODE,
     DESERIALIZE,
+    DJANGO_RAWSQL,
     HTML_ALWAYS,
     HTML_DEFAULT,
     NET_CALLS,
@@ -36,10 +37,9 @@ from tcv.tools.flow import (
     SQLA_TEXT,
     _html_type,
     _runs_shell,
-    _safe_loader,
 )
 from tcv.tools.flow_base import SQL_TEXT, Module, _dotted
-from tcv.tools.flow_operazioni import MODELLI
+from tcv.tools.flow_operazioni import MODELLI, YAML_LETTI, yaml_sicuro
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython, Regione
@@ -306,6 +306,8 @@ def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list
             nome = (c.nome_pieno(n.func, Stato()) or "") if isinstance(n, ast.Call) else ""
             metodo = n.func.attr if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) else ""
             o = p.TIPI[tipo](n, nome, metodo) if tipo in p.TIPI and (isinstance(n, ast.Call) or p.lib.TESTO == "String") else None
+            if nome in YAML_LETTI and o is not None and yaml_sicuro(n, p.an, mod):
+                o = Operazione(n, [], o.tipo, Motivo(M_("la classe scelta legge solo dati semplici: numeri, testi, elenchi"), "", 0), [*n.args, *(k.value for k in n.keywords)])
             if o is not None:
                 if o.motivo:
                     o.motivo = Motivo(o.motivo.testo, mod.path, n.lineno)
@@ -339,7 +341,7 @@ def _shell(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 def _sql(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    if nome in SQL_CALLS or nome in SQLA_TEXT or metodo in METODI_SQL:
+    if nome in SQL_CALLS or nome in SQLA_TEXT or nome in DJANGO_RAWSQL or metodo in METODI_SQL:
         return Operazione(e, _primo(e, "sql", "query", "statement", "operation", "text"), "sql") if e.args or e.keywords else None
     return None
 
@@ -403,7 +405,7 @@ def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     if nome in CODE or nome in MODELLI or metodo == "from_string":
         return Operazione(e, _primo(e), "code")
-    if nome in DESERIALIZE or (nome == "yaml.load" and not _safe_loader(e)):
+    if nome in DESERIALIZE or nome in YAML_LETTI:
         return Operazione(e, _primo(e), "deserialization")
     if nome in SCRIVONO:
         return Operazione(e, [], "deserialization", Motivo(M_("qui l'oggetto viene scritto, non riletto: eseguire codice puo' farlo solo chi lo rilegge"), "", 0))

@@ -8,7 +8,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tcv.tools.flow_base import Class, Value, _dotted, join
+from tcv.tools.flow_base import Class, Module, Value, _dotted, join
 
 # Segni in Value.cls: oggetti di libreria che contano per cio' che si chiama su di loro.
 CLIENTE = "<client http>"       # requests.Session(), httpx.AsyncClient(), aiohttp.ClientSession()
@@ -124,6 +124,39 @@ def pozzo_di_rete(e: ast.Call, full: str, method: str, owner: Value, args: list[
     return args[i] if len(args) > i else Value()
 
 
+YAML_LETTI = {"yaml.load", "yaml.load_all"}
+_YAML_SICURI = {"SafeLoader", "CSafeLoader", "BaseLoader", "CBaseLoader"}
+
+
+def yaml_sicuro(e: ast.Call, an, mod: Module) -> bool:
+    """`Loader=` legge solo dati semplici: numeri, testi, elenchi."""
+    scelto = next((k.value for k in e.keywords if k.arg == "Loader"), e.args[1] if len(e.args) > 1 else None)
+    return scelto is not None and _legge_dati(scelto, an, mod, 0)
+
+
+def _legge_dati(x: ast.expr, an, mod: Module, passi: int) -> bool:
+    """Di una classe del progetto conta da chi discende, non come si chiama; `Loader = getattr(yaml, "CSafeLoader",
+    yaml.SafeLoader)` e' uno dei due."""
+    if isinstance(x, ast.Call) and _dotted(x.func) == "getattr" and len(x.args) == 3 and isinstance(x.args[1], ast.Constant):
+        return x.args[1].value in _YAML_SICURI and _legge_dati(x.args[2], an, mod, passi + 1)
+    cls = an.class_of(x, mod)
+    if cls is not None:
+        basi = an.basi_esterne(cls)
+        return bool(basi) and all(b.startswith("yaml.") and b.rpartition(".")[2] in _YAML_SICURI for b in basi)
+    if isinstance(x, ast.Name) and passi < 4:
+        scritte = [s.value for s in mod.tree.body if isinstance(s, ast.Assign) and any(_dotted(t) == x.id for t in s.targets)]
+        if scritte:
+            return all(_legge_dati(s, an, mod, passi + 1) for s in scritte)
+    testa, _, coda = an.nome_pieno(x, mod).rpartition(".")
+    return testa.split(".")[0] == "yaml" and coda in _YAML_SICURI
+
+
+# Le tabelle di pandas: query() ed eval() eseguono il testo che ricevono (`@nome` arriva alle variabili del programma).
+CON_TABELLE = ("pandas", "geopandas")
+TIPI_TABELLA = {"pandas.DataFrame", "pandas.core.frame.DataFrame", "geopandas.GeoDataFrame"}
+NOMI_TABELLA = re.compile(r"(?i)(?:.*_)?(?:df|dataframe)(?:_.*|\d*)")
+
+
 def pozzo_di_codice(e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                     kwargs: dict[str | None, Value]) -> tuple[str, Value] | None:
     """Modelli, espressioni regolari e formati che eseguono codice."""
@@ -133,9 +166,6 @@ def pozzo_di_codice(e: ast.Call, full: str, method: str, owner: Value, args: lis
     if full in ESPRESSIONI:
         return "regex", kwargs.get("pattern", args[0] if args else Value())
     if full in ALTRI_FORMATI:
-        return "deserialization", first
-    if full == "yaml.load_all" and not any("Safe" in ast.unparse(x) or "Base" in ast.unparse(x)
-                                           for x in (*e.args[1:2], *(k.value for k in e.keywords if k.arg == "Loader"))):
         return "deserialization", first
     if full == "torch.load" and not e_vero(parola(e, "weights_only")) or full == "numpy.load" and e_vero(parola(e, "allow_pickle")):
         return "deserialization", first

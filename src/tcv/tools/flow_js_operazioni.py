@@ -8,12 +8,13 @@ from dataclasses import dataclass, field
 
 from tcv.lingua import M_
 from tcv.models import Severity
-from tcv.tools.flow_deboli import IN_JSON, QUOTATO, SOLO_TESTO
+from tcv.tools.flow_deboli import IN_JSON, QUOTATO, SOLO_TESTO, debole
 from tcv.tools.flow_js_base import (
     QUERY_SQL,
     REQUEST,
     RESPONSE,
     Env,
+    Function,
     Node,
     Value,
     _dotted,
@@ -193,6 +194,8 @@ DISCORD_PLUGIN = {"renderMessageAccessory": (0,), "renderMessagePopoverButton": 
                   "renderChatBarButton": ()}
 EXPOSE_METHODS = ("exposeInMainWorld", "exposeInIsolatedWorld")
 NAVIGATION_EVENTS = ("will-navigate", "will-redirect", "will-frame-navigate", "did-start-navigation")
+GUARDANO_IP = {"isIP", "isIPv4", "isIPv6"}
+LIBRERIE_IP = {"ipaddr.js", "ip-address", "ip-cidr", "is-ip", "private-ip", "netmask"}
 SERVER_CALLS = ("http.createServer", "https.createServer", "http2.createServer")
 ARRAY_CALLBACKS = ("map", "forEach", "filter", "find", "findLast", "flatMap", "some", "every", "findIndex", "sort",
                    "findLastIndex", "toSorted")
@@ -280,6 +283,20 @@ class _Pozzo:
             self.owner_node and self.owner_node[0] == "call" and _root(self.owner_node) in ("$", "jQuery")))
 
 
+def _nomina(nodo: object, nomi: set[str]) -> bool:
+    """Uno di quei nomi compare in un pezzo di codice."""
+    da_vedere = [nodo]
+    while da_vedere:
+        n = da_vedere.pop()
+        if isinstance(n, str) and n in nomi:
+            return True
+        if isinstance(n, (list, tuple)):
+            da_vedere.extend(n)
+        elif isinstance(n, dict):
+            da_vedere.extend(n.values())
+    return False
+
+
 class OperazioniJS:
     # ------------------------------------------------------------------ sinks
     def check_sinks(self, line: int, full: str, method: str | None, owner: Value | None, owner_node: Node,
@@ -356,10 +373,35 @@ class OperazioniJS:
     def _pozzi_rete(self, p: _Pozzo) -> list[tuple[str, Value]]:
         """Indirizzi che il programma contatta."""
         if p.full in NET_CALLS or (p.is_new and p.short in WS_CLIENTS):
-            if any(a.props and (a.props.get("lookup") or Value()).funcs for a in p.args):   # controlla l'indirizzo mentre si collega
-                return []
-            return [("url", self._url_arg(p.first, p.arg_nodes))]
+            dove = self._url_arg(p.first, p.arg_nodes)
+            cercano = {f for a in p.args if a.props for f in (a.props.get("lookup") or Value()).funcs}
+            if cercano:   # controlla l'indirizzo mentre si collega
+                if self._guarda_gli_ip(cercano):
+                    return []
+                nota = frozenset({debole("lookup-solo-nomi", self.mod.path, self.riga)})
+                dove = dove.prove(lambda c: c | nota)
+            return [("url", dove)]
         return []
+
+    def _guarda_gli_ip(self, cercano: set) -> bool:
+        """Il file, o uno di quelli che importa, controlla anche i siti scritti come numero (net.isIP), fuori dalla
+        funzione data a `lookup`: con un numero Node non la chiama."""
+        moduli = [self.mod, *(self.an.modules[v[1]] for v in self.mod.imports.values() if v[0] == "mod" and v[1] in self.an.modules)]
+        if any(m.librerie & LIBRERIE_IP for m in moduli):
+            return True
+        if any(_nomina(m.body, GUARDANO_IP) for m in moduli):
+            return True
+        return any(any(f.module is m for m in moduli) and not self._scritta_in(f, cercano) and _nomina(f.body, GUARDANO_IP)
+                   for f in self.an.functions.values())
+
+    def _scritta_in(self, f: Function, quali: set) -> bool:
+        """La funzione e' una di quelle, o e' scritta dentro una di quelle."""
+        x: Function | None = f
+        while x is not None:
+            if x.fid in quali:
+                return True
+            x = self.an.functions.get(x.parent or "")
+        return False
 
     def _pozzi_redirect(self, p: _Pozzo) -> list[tuple[str, Value]]:
         method, args = p.method, p.args

@@ -223,14 +223,32 @@ class Controlli:
         if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
             a, b = self.testo_di(e.left, mod, passi + 1), self.testo_di(e.right, mod, passi + 1)
             return None if a is None or b is None else a + b
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mod):   # "\\u%04x" % ord(c)
+            modello, segno = self.testo_di(e.left, mod, passi + 1) or "", self._numero_di(e.right, mod, passi)
+            return modello % segno if segno is not None and re.fullmatch(r"[^%]*%0?\d?[xXdo][^%]*", modello) else None
         if isinstance(e, ast.JoinedStr):
-            pezzi = [self.testo_di(x.value if isinstance(x, ast.FormattedValue) else x, mod, passi + 1) for x in e.values]
+            pezzi = [self._pezzo_di_testo(x, mod, passi) if isinstance(x, ast.FormattedValue) else self.testo_di(x, mod, passi + 1) for x in e.values]
             return None if any(p is None for p in pezzi) else "".join(p or "" for p in pezzi)
         if isinstance(e, ast.Attribute) and _dotted(e) in SEPARATORI:
             return "/"
         if isinstance(e, ast.Call) and _dotted(e.func) == "chr" and len(e.args) == 1 and isinstance(e.args[0], ast.Constant):
             return chr(e.args[0].value) if isinstance(e.args[0].value, int) and 0 <= e.args[0].value < 0x110000 else None
         return None
+
+    def _pezzo_di_testo(self, x: ast.FormattedValue, mod: Module, passi: int) -> str | None:
+        """`{nome}` e `{ord(c):04x}` dentro un f-string."""
+        modo = self.testo_di(x.format_spec, mod, passi + 1) if x.format_spec is not None else ""
+        segno = self._numero_di(x.value, mod, passi)
+        if segno is not None:
+            return format(segno, modo) if modo is not None and re.fullmatch(r"#?0?\d?[xXdob]?", modo) else None
+        return self.testo_di(x.value, mod, passi + 1) if not modo and x.conversion == -1 else None
+
+    def _numero_di(self, e: ast.expr, mod: Module, passi: int) -> int | None:
+        """`ord(c)` di un segno scritto nel codice."""
+        if not (isinstance(e, ast.Call) and _dotted(e.func) == "ord" and len(e.args) == 1):
+            return None
+        segno = self.testo_di(e.args[0], mod, passi + 1)
+        return ord(segno) if segno is not None and len(segno) == 1 else None
 
     def testi_di(self, e: ast.expr | None) -> list[str] | None:
         """Un testo o un elenco di testi scritti nel codice; None se non si conoscono tutti."""

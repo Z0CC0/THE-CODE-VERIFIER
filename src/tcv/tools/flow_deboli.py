@@ -177,6 +177,9 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
     "indirizzo-ricontattato": (frozenset({"url"}), M_(
         "guarda dove porta il nome adesso, ma la richiesta lo cerca di nuovo e segue i rinvii verso altri siti. Accettare "
         "solo i siti di un elenco, e non seguire i rinvii")),
+    "lookup-solo-nomi": (frozenset({"url"}), M_(
+        "controlla l'indirizzo nella funzione data a lookup, ma se il sito e' gia' scritto come numero "
+        "(http://192.0.2.1/) Node non la chiama. Controllare prima anche il nome del sito, con net.isIP")),
     "doppia-barra": (frozenset({"redirect"}), M_(
         "accetta cio' che comincia con /, ma il browser legge «//altro.com» come un altro sito. Accettare una / sola "
         "all'inizio (non // e non /\\), oppure un elenco di pagine")),

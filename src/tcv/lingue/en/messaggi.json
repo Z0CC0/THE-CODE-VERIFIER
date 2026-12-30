@@ -984,5 +984,7 @@
   "la formula e' controllata pezzo per pezzo: passano solo conti, confronti e nomi, nessuna chiamata": "the formula is checked piece by piece: only arithmetic, comparisons and names get through, no calls",
   "cio' che viene eseguito e' scritto tutto nel codice: nessun pezzo arriva da fuori": "what is executed is written entirely in the code: no part comes from outside",
   "{funzione} protegge i segni speciali delle espressioni regolari": "{funzione} escapes the special characters of regular expressions",
-  "qui l'oggetto viene scritto, non riletto: eseguire codice puo' farlo solo chi lo rilegge": "here the object is written, not read back: only reading it back can run code"
+  "qui l'oggetto viene scritto, non riletto: eseguire codice puo' farlo solo chi lo rilegge": "here the object is written, not read back: only reading it back can run code",
+  "controlla l'indirizzo nella funzione data a lookup, ma se il sito e' gia' scritto come numero (http://192.0.2.1/) Node non la chiama. Controllare prima anche il nome del sito, con net.isIP": "it checks the address in the function given to lookup, but if the site is already written as a number (http://192.0.2.1/) Node does not call it. Check the site name first too, with net.isIP",
+  "la classe scelta legge solo dati semplici: numeri, testi, elenchi": "the chosen class reads only simple data: numbers, strings, lists"
 }

@@ -459,6 +459,11 @@ class Analysis:
             return {pieno}
         return {f"{pieno}.{m}" for m in (*op.VERBI, "__init__", "__call__") if f"{pieno}.{m}" in self.functions}
 
+    def nome_pieno(self, e: ast.expr, mod: Module) -> str:
+        """`pd.read_csv` -> pandas.read_csv, visto da quel file."""
+        testa, _, coda = (_dotted(e) or "").partition(".")
+        return self.canonical(mod.imports.get(testa, f"{mod.name}.{testa}") + (f".{coda}" if coda else "")) if testa else ""
+
     def basi_esterne(self, cls: str | None) -> frozenset:
         """Le classi di libreria da cui discende una classe del progetto."""
         if not cls or cls not in self.classes:
@@ -906,11 +911,11 @@ class Walker(Controlli):
         return self.block(s.orelse, out) if s.orelse else out
 
     def _elenco_pieno(self, e: ast.expr) -> bool:
-        """`for a, b in TABELLA.items()`: un elenco scritto nel codice, che ha almeno una voce."""
+        """`for a, b in TABELLA.items()`, `for c in "<>&"`: un elenco scritto nel codice, che ha almeno una voce."""
         if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "items":
             e = e.func.value
         e, _ = self.valore_di(e)
-        return bool(e.keys if isinstance(e, ast.Dict) else e.elts if isinstance(e, (ast.Tuple, ast.List)) else ())
+        return bool(e.keys if isinstance(e, ast.Dict) else e.elts if isinstance(e, (ast.Tuple, ast.List, ast.Set)) else self.testo_di(e))
 
     def assign(self, target: ast.expr, v: Value, env: Env, value: ast.expr | None = None) -> None:
         if self.con_luoghi and (dove := luogo(target)):
@@ -1443,7 +1448,27 @@ class Walker(Controlli):
                 if isinstance(n, ast.For) and isinstance(n.target, ast.Tuple) and [_dotted(x) for x in n.target.elts] == [a.id, b.id]:
                     giro = n.iter.func.value if isinstance(n.iter, ast.Call) and isinstance(n.iter.func, ast.Attribute) else n.iter
                     return self._coppie(*self.valore_di(giro))
-        return [(self.testo_di(a), self.testo_di(b))]
+        return self._coppie_del_ciclo(a, b) or [(self.testo_di(a), self.testo_di(b))]
+
+    def _coppie_del_ciclo(self, a: ast.expr, b: ast.expr) -> list[tuple[str | None, str | None]]:
+        """`for c in "<>&": x = x.replace(c, f"\\u{ord(c):04x}")`: per ogni segno scritto nel codice, cio' che lo sostituisce."""
+        if not isinstance(a, ast.Name) or self.fn is None or a.id in self.fissi:
+            return []
+        for n in ast.walk(self.fn.node):
+            if isinstance(n, ast.For) and _dotted(n.target) == a.id:
+                segni = self.testi_di(n.iter) or []
+                if len(segni) == 1 and self.testo_di(n.iter) is not None:
+                    segni = list(segni[0])
+                tabella, mod = self.valore_di(b.value) if isinstance(b, ast.Subscript) and _dotted(b.slice) == a.id else (None, self.mod)
+                if isinstance(tabella, ast.Dict):   # for c in TABELLA: x = x.replace(c, TABELLA[c])
+                    return self._coppie(tabella, mod)
+                fuori: list[tuple[str | None, str | None]] = []
+                for segno in segni[:64]:
+                    self.fissi[a.id] = segno
+                    fuori.append((segno, self.testo_di(b)))
+                    del self.fissi[a.id]
+                return fuori
+        return []
 
     def _coppie(self, tabella: ast.expr, mod: Module) -> list[tuple[str | None, str | None]]:
         if isinstance(tabella, ast.Dict):
@@ -1672,8 +1697,59 @@ class Walker(Controlli):
                 return "redirect", args[0]
             if method in ("write", "finish") and args and args[0].fields is None and self._scrive_html():
                 return "html", args[0]
-        return (op.pozzo_di_codice(e, full, method, owner, args, kwargs) or op.pozzo_di_file(e, full, method, owner, args, kwargs)
+        return (self._formato_o_formula(e, full, method, args, kwargs)
+                or op.pozzo_di_codice(e, full, method, owner, args, kwargs) or op.pozzo_di_file(e, full, method, owner, args, kwargs)
                 or op.pozzo_web(e, full, method, args, kwargs))
+
+    def _formato_o_formula(self, e: ast.Call, full: str, method: str, args: list[Value],
+                           kwargs: dict[str | None, Value]) -> tuple[str, Value] | None:
+        """yaml.load con una classe che costruisce oggetti; le formule di pandas, che sono codice."""
+        if full in op.YAML_LETTI:
+            sicuro = op.yaml_sicuro(e, self.an, self.mod)
+            return None if sicuro else ("deserialization", args[0] if args else kwargs.get("stream", Value()))
+        if full == "pandas.eval" or (method in ("query", "eval") and isinstance(e.func, ast.Attribute)
+                                     and self._e_tabella(e.func.value, self.mod, set())):
+            return "code", args[0] if args else kwargs.get("expr", Value())
+        return None
+
+    def _e_tabella(self, e: ast.expr, mod: Module, visti: set[str]) -> bool:
+        """Una tabella di pandas: lo dicono il tipo scritto nel codice, `pd.read_csv(...)`, la funzione che la
+        restituisce o il nome (`df`), in un file che usa pandas."""
+        if isinstance(e, ast.Subscript) or (isinstance(e, ast.Attribute) and e.attr in ("loc", "iloc")):
+            return self._e_tabella(e.value, mod, visti)
+        if isinstance(e, ast.Call):
+            nome = self.an.nome_pieno(e.func, mod)
+            if nome.split(".")[0] in op.CON_TABELLE:
+                return True
+            fn = self.an.functions.get(nome)
+            if fn is not None:
+                return self._tipo_tabella(fn.node.returns, fn.module)
+            return isinstance(e.func, ast.Attribute) and self._e_tabella(e.func.value, mod, visti)
+        nome = _dotted(e) or ""
+        if not nome or nome in visti:
+            return False
+        visti.add(nome)
+        if any(v.split(".")[0] in op.CON_TABELLE for v in mod.imports.values()) and op.NOMI_TABELLA.fullmatch(nome.rpartition(".")[2]):
+            return True
+        if isinstance(e, ast.Name):
+            a = self.fn.node.args if self.fn is not None and mod is self.mod else None
+            if a is not None and any(x.arg == nome and self._tipo_tabella(x.annotation, mod) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs)):
+                return True
+            valori, dove = self.valori_di(nome, mod)
+        else:
+            valori, dove = self._campi_di_self(nome), mod
+        return any(v is not None and self._e_tabella(v, dove, visti) for v in valori)
+
+    def _campi_di_self(self, nome: str) -> list[ast.expr | None]:
+        """Cio' che i metodi della classe mettono in `self.x`."""
+        cls = self.an.classes.get(self.fn.cls or "") if self.fn is not None else None
+        nodo = cls.node if cls is not None and nome.startswith("self.") else None
+        return [n.value for n in ast.walk(nodo) if isinstance(n, ast.Assign) and any(_dotted(t) == nome for t in n.targets)] if nodo else []
+
+    def _tipo_tabella(self, annotazione: ast.expr | None, mod: Module) -> bool:
+        annotazione = _unquoted(annotazione)
+        return annotazione is not None and any(self.an.nome_pieno(n, mod) in op.TIPI_TABELLA for n in ast.walk(annotazione)
+                                               if isinstance(n, (ast.Name, ast.Attribute)))
 
     def _sembra_percorso(self, e: ast.expr) -> bool:
         """`Path(x)`, `BASE / x`: rename() e replace() li hanno anche le tabelle e i testi."""
@@ -1800,7 +1876,7 @@ def _exec_sink(e: ast.Call, full: str, method: str, first: Value) -> tuple[str, 
         return "shell", first
     if full in CODE:
         return "code", first
-    if full in DESERIALIZE or (full == "yaml.load" and not _safe_loader(e)):
+    if full in DESERIALIZE:
         return "deserialization", first
     return None
 
@@ -1920,11 +1996,6 @@ def _runs_shell(e: ast.Call) -> bool:
     words = [str(x.value).lower() for x in e.args[0].elts if isinstance(x, ast.Constant)]
     return (bool(words) and re.split(r"[\\/]", words[0])[-1].removesuffix(".exe") in ("sh", "bash", "zsh", "cmd", "powershell", "pwsh")
             and any(w in ("-c", "/c", "-command", "/k") for w in words[1:]))
-
-
-def _safe_loader(e: ast.Call) -> bool:
-    loaders = [k.value for k in e.keywords if k.arg == "Loader"] + e.args[1:2]
-    return any("Safe" in (_dotted(x) or "") or "Base" in (_dotted(x) or "") for x in loaders)
 
 
 def analyze(sources: dict[str, str], solo_qui=None) -> tuple[list[Finding], Analysis]:

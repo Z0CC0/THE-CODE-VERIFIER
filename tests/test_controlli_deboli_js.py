@@ -23,6 +23,11 @@ const BASE = "/srv/dati", SITI = ["sito.it", "www.sito.it"];
 
 # nome -> (controllo debole, controllo giusto, il resto della funzione, tipo, un pezzo del perche')
 COPPIE = {
+    "lookup che vede solo i nomi": (
+        "const u = new URL(v); const lookup = (h, o, f) => dns.lookup(h, o, (e, ip) => f(vietati.check(ip) ? new Error('no') : e, ip, 4));",
+        "const u = new URL(v); if (net.isIP(u.hostname)) return;"
+        " const lookup = (h, o, f) => dns.lookup(h, o, (e, ip) => f(vietati.check(ip) ? new Error('no') : e, ip, 4));",
+        "http.get(u, { lookup }, (r) => r.pipe(res));", "url", "Node non la chiama"),
     "prefisso senza separatore": (
         "const p = path.resolve(BASE, v); if (!p.startsWith(BASE)) return;",
         "const p = path.resolve(BASE, v); if (!p.startsWith(BASE + path.sep)) return;",

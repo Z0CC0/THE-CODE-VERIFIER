@@ -210,9 +210,42 @@ def test_funzione_di_controllo_letta_non_creduta(corpo, uso, trova):
     "return str(re.search(r'^a+b$', v) is not None)",
     # un modello che sta nel codice
     "from flask import render_template_string\nreturn render_template_string('<p>{{ v }}</p>', v=v)",
+    # una tabella di pandas interrogata con un testo del codice; query() ce l'hanno anche altri oggetti
+    "import pandas as pd\ndf = pd.read_csv('/srv/a.csv')\nreturn str(df.query('nome == @v'))",
+    "import pandas as pd\nreturn str(archivio.query(v))",
+    "try:\n    from yaml import CSafeLoader as Lettore\nexcept ImportError:\n    from yaml import SafeLoader as Lettore\nimport yaml\nreturn str(yaml.load(v, Loader=Lettore))",
+    # il JSON senza <, tolto con un ciclo sui segni o con una tabella
+    "for c in '<>&':\n    j = j.replace(c, f'\\\\u{ord(c):04x}')\nreturn '<script>const v = ' + j + '</script>'",
+    "for c in ('<', '>'):\n    j = j.replace(c, '\\\\u%04x' % ord(c))\nreturn '<script>const v = ' + j + '</script>'",
+    "SEGNI = {'<': '\\\\u003c', '>': '\\\\u003e'}\nfor c in SEGNI:\n    j = j.replace(c, SEGNI[c])\nreturn '<script>const v = ' + j + '</script>'",
 ])
 def test_casi_simili_che_non_scattano(corpo):
-    assert _tipi(_flow(corpo)) == []
+    assert _tipi(_flow(corpo.replace("for c in", "j = json.dumps(v)\nfor c in") if "j.replace" in corpo else corpo)) == []
+
+
+@pytest.mark.parametrize(("corpo", "tipo"), [
+    # nel ciclo manca proprio il segno <, o quello nuovo se lo porta dietro
+    ("j = json.dumps(v)\nfor c in '>&':\n    j = j.replace(c, f'\\\\u{ord(c):04x}')\nreturn '<script>const v = ' + j + '</script>'", "html"),
+    ("j = json.dumps(v)\nfor c in '<>&':\n    j = j.replace(c, f'{c} ')\nreturn '<script>const v = ' + j + '</script>'", "html"),
+    ("import yaml\nreturn str(list(yaml.load_all(v, Loader=yaml.UnsafeLoader)))", "deserialization"),
+    # le formule di pandas sono codice
+    ("import pandas as pd\nreturn str(pd.eval(v))", "code"),
+    ("import pandas as pd\ndf = pd.read_csv('/srv/a.csv')\ndf = df[df['a'] > 1]\nreturn str(df.query(v))", "code"),
+    ("import pandas as pd\ndef scegli(righe: pd.DataFrame, dove):\n    return righe.query(dove, engine='python')\n"
+     "return str(scegli(pd.read_csv('/srv/a.csv'), v))", "code"),
+    ("import pandas as pd\ndf = pd.read_csv('/srv/a.csv')\nreturn str(df.eval(f'x = a + {v}'))", "code"),
+])
+def test_casi_simili_che_scattano(corpo, tipo):
+    assert _tipi(_flow(corpo)) == [tipo]
+
+
+@pytest.mark.parametrize(("nome", "basi", "trova"), [
+    ("Orari", "yaml.SafeLoader", False), ("Orari", "Righe, yaml.CSafeLoader", False),
+    ("SafeLoader", "yaml.Loader", True), ("SafeOrari", "yaml.SafeLoader, yaml.constructor.UnsafeConstructor", True)])
+def test_di_una_classe_che_legge_yaml_conta_da_chi_discende(nome, basi, trova):
+    """Il nome non prova niente: conta se discende solo dalle classi che leggono dati semplici."""
+    testa = TESTA.replace("@app.route", f"import yaml\nclass Righe(yaml.SafeLoader):\n    pass\n\nclass {nome}({basi}):\n    pass\n\n@app.route")
+    assert _tipi(_flow(f"return str(yaml.load(v, Loader={nome}))", testa)) == (["deserialization"] if trova else [])
 
 
 def test_un_testo_messo_in_sys_path_non_sporca_tutto_il_modulo_sys():

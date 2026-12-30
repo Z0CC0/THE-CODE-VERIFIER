@@ -50,8 +50,9 @@ subprocess.run(["convert", nome, "anteprima.png"])
 [external-to-code]
 titolo = "Dati esterni eseguiti come codice Python"
 significa = """
-Un valore che arriva da fuori finisce in eval o exec: viene eseguito come codice. Togliere __builtins__ non basta: da
-un numero qualsiasi si risale alle classi di Python e da li' al resto.
+Un valore che arriva da fuori finisce in eval o exec, oppure nel testo di query() o eval() di una tabella di pandas:
+viene eseguito come codice. Togliere __builtins__ non basta: da un numero qualsiasi si risale alle classi di Python e
+da li' al resto.
 """
 perche = """
 Chi sceglie il valore scrive codice Python che il programma esegue: puo' leggere file, rubare chiavi, cancellare
@@ -59,12 +60,14 @@ dati, avviare altri programmi. E' il problema piu' grave che un programma possa 
 """
 correggi = """
 Non eseguire mai testo che arriva da fuori. Per leggere numeri, testi o liste usare ast.literal_eval o json.loads;
-per le formule, una piccola funzione che legge il testo con ast e riconosce solo le operazioni permesse.
+per le formule, una piccola funzione che legge il testo con ast e riconosce solo le operazioni permesse. Con pandas
+scrivere la domanda nel codice e passare solo il valore: tabella[tabella["nome"] == valore].
 """
 titolo_en = "External data run as Python code"
 significa_en = """
-A value that comes from outside ends up in eval or exec: it is run as code. Removing __builtins__ is not enough:
-from any number one can climb up to Python's classes and from there to the rest.
+A value that comes from outside ends up in eval or exec, or in the text of query() or eval() of a pandas table: it is
+run as code. Removing __builtins__ is not enough: from any number one can climb up to Python's classes and from there
+to the rest.
 """
 perche_en = """
 Whoever chooses the value writes Python code that the program runs: they can read files, steal keys, delete data,
@@ -72,7 +75,8 @@ start other programs. It is the most serious problem a program can have (code in
 """
 correggi_en = """
 Never run text that comes from outside. To read numbers, strings or lists use ast.literal_eval or json.loads; for
-formulas, a small function that reads the text with ast and recognises only the allowed operations.
+formulas, a small function that reads the text with ast and recognises only the allowed operations. With pandas, write
+the question in the code and pass only the value: table[table["name"] == value].
 """
 linguaggio = "python"
 sbagliato = '''

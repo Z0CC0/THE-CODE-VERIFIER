@@ -44,6 +44,16 @@ def motivo(tipo: str, codice: str, **altri: str):
     return None if trovato is None else str(trovato)
 
 
+# Una classe che tiene la cartella e controlla i percorsi, usata piu' sotto da chi crea il server dentro una funzione.
+ARCHIVIO = """
+        class Archivio:
+            def __init__(self, cartella):
+                self.base = Path(cartella).resolve()
+
+            def trova(self, nome):
+                p = (self.base / nome).resolve()
+                return p if p.is_relative_to(self.base) else None
+        """
 NON_BASTA = {
     "sito vuoto ammesso": ("redirect", """
         import requests
@@ -1861,6 +1871,62 @@ NON_BASTA = {
 }
 
 
+NON_BASTA |= {
+    "RawSQL col dato nel testo": ("sql", """
+        from django.db.models.expressions import RawSQL
+        def f(righe):
+            return righe.annotate(eta=RawSQL("SELECT %s" % request.args['v'], ()))  # QUI
+        """),
+    "yaml con una classe che costruisce oggetti": ("code", """
+        import yaml
+        class SafeLoader(yaml.Loader):
+            pass
+        @app.get('/x')
+        def x():
+            return str(yaml.load(request.args['v'], Loader=SafeLoader))  # QUI
+        """),
+    "archivio creato con una cartella della richiesta": ("path", ARCHIVIO + """
+        def crea_app(cartella):
+            app = Flask(__name__)
+            @app.get('/x')
+            def x():
+                p = Archivio(request.args['d']).trova(request.args['n'])
+                if p is None:
+                    abort(404)
+                return open(p).read()  # QUI
+            return app
+        """),
+    "un archivio solo e' della richiesta": ("path", ARCHIVIO + """
+        def crea_app(cartella):
+            app = Flask(__name__)
+            archivio = Archivio(cartella)
+            altro = Archivio(input())
+            @app.get('/x')
+            def x():
+                p = archivio.trova(request.args['n'])
+                if p is None:
+                    abort(404)
+                return open(p).read()  # QUI
+            return app
+        """),
+    "cartella passata da chi non crea il server": ("path", ARCHIVIO + """
+        def leggi(cartella, nome):
+            p = Archivio(cartella).trova(nome)
+            if p is None:
+                abort(404)
+            return open(p).read()  # QUI
+        """),
+    "archivio che non controlla": ("path", """
+        def crea_app(cartella):
+            app = Flask(__name__)
+            @app.get('/x')
+            def x():
+                return open(os.path.join(cartella, request.args['n'])).read()  # QUI
+            return app
+        """),
+}
+
+
 @pytest.mark.parametrize("nome", NON_BASTA)
 def test_un_controllo_che_non_basta_non_prova_niente(nome):
     tipo, codice = NON_BASTA[nome]
@@ -1869,6 +1935,43 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "RawSQL con i parametri": ("sql", "scritto tutto nel codice", """
+        from django.db.models.expressions import RawSQL
+        def f(righe):
+            return righe.annotate(eta=RawSQL("SELECT %s", (request.args['v'],)))  # QUI
+        """),
+    "yaml con una classe che legge dati": ("code", "solo dati semplici", """
+        import yaml
+        class Orari(yaml.SafeLoader):
+            pass
+        @app.get('/x')
+        def x():
+            return str(yaml.load(request.args['v'], Loader=Orari))  # QUI
+        """),
+    "archivio nato con il server": ("path", "resti dentro la cartella", ARCHIVIO + """
+        def crea_app(cartella):
+            app = Flask(__name__)
+            archivio = Archivio(cartella)
+            @app.get('/x')
+            def x():
+                p = archivio.trova(request.args['n'])
+                if p is None:
+                    abort(404)
+                return open(p).read()  # QUI
+            return app
+        """),
+    "cartella scelta da chi avvia il server": ("path", "resti dentro la cartella", """
+        def crea_app(cartella):
+            app = Flask(__name__)
+            base = Path(cartella).resolve()
+            @app.get('/x')
+            def x():
+                p = (base / request.args['n']).resolve()
+                if not p.is_relative_to(base):
+                    abort(404)
+                return open(p).read()  # QUI
+            return app
+        """),
     "sito controllato e indirizzo della richiesta": ("redirect", "controllato", """
         import requests
         from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin

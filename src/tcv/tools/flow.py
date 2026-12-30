@@ -24,8 +24,23 @@ import io
 import re
 import string
 import sys
+from argparse import ArgumentParser
+from concurrent.futures import Executor, Future
+from configparser import ConfigParser
 from dataclasses import replace
+from datetime import datetime
+from email.message import Message
+from http.client import HTTPResponse
+from importlib.machinery import SourceFileLoader
+from logging import Handler, Logger
 from pathlib import Path, PurePosixPath
+from queue import Queue
+from socket import socket
+from sqlite3 import Connection, Cursor
+from subprocess import Popen
+from tarfile import TarFile
+from threading import Thread
+from zipfile import ZipFile
 
 from tcv.config import Config
 from tcv.context import ProjectContext
@@ -89,7 +104,10 @@ from tcv.tools.flow_testi import sostituito
 
 MAX_ROUNDS = 12
 # Nomi di metodi che hanno anche gli oggetti di Python e delle librerie: da soli non dicono di che classe si parla
-NOMI_COMUNI = {n for tipo in (dict, list, str, set, bytes, tuple, int, io.StringIO, io.BufferedReader, Path) for n in dir(tipo)} | {
+NOMI_COMUNI = {n for tipo in (
+    dict, list, str, set, bytes, tuple, int, io.StringIO, io.BufferedReader, Path, SourceFileLoader, Logger, Handler, Thread, Popen,
+    ArgumentParser, ConfigParser, ZipFile, TarFile, Connection, Cursor, datetime, re.Pattern, re.Match, Queue, HTTPResponse, Message,
+    Executor, Future, socket) for n in dir(tipo)} | {
     "execute", "executemany", "fetch", "fetchone", "fetchall", "commit", "rollback", "cursor", "connect", "send", "receive", "run",
     "start", "stop", "call", "post", "put", "patch", "delete", "head", "options", "request", "save", "load", "dump", "loads",
     "dumps", "search", "match", "compile", "render", "parse", "query", "filter", "all", "first", "create", "submit", "log", "info",
@@ -939,13 +957,26 @@ class Walker(Controlli):
             if modulo in self.an.modules:       # config.CARTELLA = x
                 self.an.merge_into(self.an.globals, f"{modulo}.{target.attr}", v)
                 return
-            self.absorb(target.value, v, env)
+            self._campo(target, v, env)
             return
         self.an.merge_into(self.an.attrs, (owner.cls, target.attr), v)
         for o, (clean, _) in v.labels.items():
             if isinstance(o, Param):
                 key = (o.name, owner.cls, target.attr)
                 self.summary.stores[key] = comuni(self.summary.stores[key], clean) if key in self.summary.stores else clean
+
+    def _campo(self, target: ast.Attribute, v: Value, env: Env) -> None:
+        """`stato.righe = v` su un oggetto di cui non si sa la classe: chi riceve l'oggetto intero riceve anche v, ma
+        `stato.cartella` resta quello di prima (`fields[""]`: l'oggetto prima che gli si cambiasse un campo)."""
+        x = target.value
+        prima = env.get(x.id) if isinstance(x, ast.Name) else None
+        self.absorb(x, v, env)
+        if prima is None or not v.labels or not isinstance(x, ast.Name):
+            return
+        campi = prima.fields if prima.fields and "" in prima.fields else {"": prima}
+        nome = f".{target.attr}"
+        campi = {**campi, nome: join([campi.get(nome) or Value(), v])}
+        env[x.id] = _piano(replace(env[x.id], fields=campi))
 
     def absorb(self, container: ast.expr, v: Value, env: Env, key: Value | None = None) -> None:
         """`container` now also holds `v` (item assignment, append...)."""
@@ -962,7 +993,7 @@ class Walker(Controlli):
                 return
             self.assign(container, new, env)
         elif isinstance(container, ast.Attribute) and v.labels:
-            self.store_attr(container, v, env)
+            self.store_attr(container, join([self.eval(container, env).plain(), v]), env)
         elif isinstance(container, ast.Subscript):
             self.absorb(container.value, v, env)
 
@@ -1188,6 +1219,10 @@ class Walker(Controlli):
             return self._instance_attribute(e, base)
         if base.parte is not None:
             return self._pezzo_di_indirizzo(e, base)
+        if base.fields and "" in base.fields:
+            if (campo := base.fields.get(f".{e.attr}")) is not None:
+                return campo
+            base = base.fields[""]
         self.reads.add(("global", full or ""))
         if full and full in self.an.globals:
             return self.an.globals[full]

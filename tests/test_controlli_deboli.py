@@ -283,6 +283,32 @@ def test_il_contenuto_di_un_file_non_e_il_suo_nome():
     assert _tipi(flow.analyze({"app.py": codice.format("p.name")})[0]) == ["shell"]
 
 
+@pytest.mark.parametrize(("metodo", "trova"), [("lancia_comando", True), ("exec_module", False), ("emit", False)])
+def test_un_metodo_col_nome_di_quelli_di_python_non_si_indovina(metodo, trova):
+    """`x.lancia_comando(v)` puo' essere solo l'unico metodo del progetto con quel nome; `x.exec_module(v)` no."""
+    altro = f"import os\nclass Cosa:\n    def {metodo}(self, t):\n        os.system('git tag ' + t)\n"
+    trovati = flow.analyze({"app.py": TESTA + f"    app.config['X'].{metodo}(v)\n", "cosa.py": altro})[0]
+    assert _tipi(trovati) == (["shell"] if trova else [])
+
+
+@pytest.mark.parametrize(("righe", "trova"), [
+    ("s.righe = v\nopen(s.cartella + '/fine.json', 'w')", False),
+    ("s.righe.append(v)\nopen(s.cartella + '/fine.json', 'w')", False),
+    ("if v:\n    s.righe = v\nopen(s.cartella + '/fine.json', 'w')", False),
+    ("s.nome = v\nopen(s.nome)", True),
+    ("s.nomi.append(v)\ns.nomi.append('a')\nopen(s.nomi[0])", True),
+    ("if len(v) > 3:\n    s.nome = v\nopen(s.nome)", True),
+    ("s.nome = v\ns.altro = 'a'\nopen(s.nome)", True),
+    ("s.nome = v\nsalva(s)", True),
+    ("s.uno.nome = v\nopen(s.uno.nome)", True),
+    ("s = v\ns.nome = 'a'\nopen(s.altro)", True),
+    ("s.nome = v\nt = s\nopen(t.nome)", True),
+])
+def test_un_campo_sporco_non_sporca_gli_altri(righe, trova):
+    trovati = _flow("s = crea()\n" + righe, TESTA.replace("@app.route", "def salva(s):\n    open(s.nome)\n\n@app.route"))
+    assert _tipi(trovati) == (["path"] if trova else [])
+
+
 def test_dizionari_uno_dentro_l_altro_in_un_ciclo():
     """Un'espressione letta pezzo per pezzo mette il risultato di prima dentro quello nuovo: il tempo non deve raddoppiare a
     ogni giro (qui non finiva), e il dato di fuori in fondo si vede ancora."""

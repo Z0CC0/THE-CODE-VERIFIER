@@ -223,6 +223,8 @@ def _field(v: Value, key: str) -> Value:
     that the caller can pass the value of that key only."""
     if v.fields is not None and key in v.fields:
         return v.fields[key]
+    if not key:   # l'oggetto prima che gli si cambiasse un campo: qui non gliene e' stato cambiato nessuno
+        return replace(v, fields=None)
     if any(isinstance(o, Param) for o in v.labels):
         # with some keys assigned here (p["a"] = ...), the other keys come from the parameter itself only
         labels: dict[Origin, tuple[frozenset, tuple[Step, ...]]] = {}

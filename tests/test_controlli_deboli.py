@@ -60,6 +60,10 @@ COPPIE = {
     "tolti i punti": (
         "p = v.replace('../', '')", "p = os.path.basename(v)",
         "return open(os.path.join(BASE, p)).read()", "path", "toglie «../» una volta sola"),
+    "nome con le cartelle in un'espressione": (
+        "if not re.fullmatch(r'(?:a\\.json|[\\w./-]+\\.json)', v) or '..' in v:\n    abort(404)",
+        "if not re.fullmatch(r'(?:a\\.json|dati/\\w[\\w.-]*\\.json)', v) or '..' in v:\n    abort(404)",
+        "return open(os.path.join(BASE, v)).read()", "path", "comincia con /"),
     "solo l'estensione": (
         "p = v\nif not p.endswith('.pdf'):\n    abort(404)",
         "p = v\nif not p.endswith('.pdf') or '/' in p or '\\\\' in p:\n    abort(404)",

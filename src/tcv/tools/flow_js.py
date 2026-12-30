@@ -49,6 +49,7 @@ from tcv.tools.flow_deboli import (
     debole,
     messaggio,
     note,
+    per_chi_chiama,
     unite,
 )
 from tcv.tools.flow_js_base import (
@@ -495,7 +496,7 @@ class Analysis:
         key = (kind, path, line)
         old = self.hits.get(key)
         if old is None or (sev.rank, -len(trace)) > (SEVERITY[kind][old[0].who].rank, -len(old[1])):
-            self.hits[key] = (origin, trace, deboli)
+            self.hits[key] = (origin, trace, note(deboli))
 
     def export_value(self, path: str, name: str, reads: set, depth: int = 0) -> Value:
         if depth > 8:
@@ -1604,7 +1605,7 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if kind not in unite(clean, deboli):
                     self.usi.setdefault(o, []).append((kind, line))
-                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)), note(clean) | deboli)
+                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)), per_chi_chiama(clean) | deboli)
         for (param, cls, attr), safe in summary.stores.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if isinstance(o, Source):
@@ -1654,7 +1655,7 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
         for o, (clean, trace) in value.labels.items():
             if kind not in clean:
                 self.usi.setdefault(o, []).append((kind, line))
-                self.sink(o, kind, self.mod.path, line, trace, note(clean))
+                self.sink(o, kind, self.mod.path, line, trace, per_chi_chiama(clean))
 
 
 _STATEMENTS = {

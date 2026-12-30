@@ -45,6 +45,21 @@ COPPIE = {
         "if (v.includes('..')) return; const p = path.resolve(BASE, v);",
         "if (v.includes('..')) return; const p = path.join(BASE, v);",
         "fs.readFile(p, () => {});", "path", "comincia con /"),
+    "cercati i punti dopo l'unione": (
+        "const p = path.join(BASE, v); if (p.includes('..')) return;", "if (v.includes('..')) return; const p = path.join(BASE, v);",
+        "fs.readFile(p, () => {});", "path", "dopo path.join"),
+    "cercati i punti, unito in una funzione": (
+        "const in_ = (d, r) => path.resolve(d, ...r.split('/')); if (v.includes('..')) return; const p = in_(BASE, v);",
+        "const in_ = (d, r) => path.join(d, ...r.split('/')); if (v.includes('..')) return; const p = in_(BASE, v);",
+        "fs.readFile(p, () => {});", "path", "comincia con /"),
+    "nome con le cartelle in un'espressione": (
+        "if (!/^(?:a\\.json|[\\w./-]+\\.json)$/.test(v) || v.includes('..')) return;",
+        "if (!/^(?:a\\.json|dati\\/\\w[\\w.-]*\\.json)$/.test(v) || v.includes('..')) return;",
+        "fs.readFile(path.resolve(BASE, v), () => {});", "path", "comincia con /"),
+    "prefisso normalizzato": (
+        "const b = path.normalize(BASE); const p = path.normalize(path.join(BASE, v)); if (!p.startsWith(b)) return;",
+        "const b = path.normalize(BASE + '/'); const p = path.normalize(path.join(BASE, v)); if (p !== path.normalize(BASE) && !p.startsWith(b)) return;",
+        "fs.readFile(p, () => {});", "path", "la cartella accanto passa"),
     "solo l'estensione": (
         "if (!v.endsWith('.pdf')) return;", "if (!v.endsWith('.pdf') || path.basename(v) !== v) return;",
         "fs.readFile(path.join(BASE, v), () => {});", "path", "come finisce il nome"),
@@ -149,6 +164,21 @@ INTERI: dict[str, tuple[dict[str, str], list[str]]] = {
 const sicuro = (p) => !p.includes("/");
 app.get("/x", (req, res) => { const v = req.query.v; sicuro(v); fs.readFile(path.join(BASE, v), () => {}); });
 """}, ["path"]),
+    "percorso scritto in una funzione dopo il controllo": ({"a.js": TESTA + """
+const leggi = (d, r, f) => fs.readFile(path.join(d, r), f);
+app.get("/x", (req, res) => { const v = req.query.v; if (v.includes("..")) return; leggi(BASE, v, () => {}); });
+"""}, []),
+    "percorso scritto in una funzione senza controllo": ({"a.js": TESTA + """
+const leggi = (d, r, f) => fs.readFile(path.join(d, r), f);
+app.get("/x", (req, res) => { leggi(BASE, req.query.v, () => {}); });
+"""}, ["path"]),
+    "tolta la fine del nome, poi risolto e controllato": ({"a.ts": TESTA + """
+function dentro(base: string, nome: string) {
+  const b = path.normalize(base + "/"), p = path.normalize(path.join(base, nome));
+  return p === path.normalize(base) || p.startsWith(b) ? p : null;
+}
+app.get("/x", (req, res) => { const p = dentro(BASE, req.query.v.replace(/\\?v=\\d+$/, "")); if (p) fs.readFile(p, () => {}); });
+"""}, []),
     "funzione che controlla": ({"a.js": TESTA + """
 const sicuro = (p) => !p.includes("/");
 app.get("/x", (req, res) => { const v = req.query.v; if (!sicuro(v)) return; fs.readFile(path.join(BASE, v), () => {}); });

@@ -7,12 +7,13 @@ import re
 from dataclasses import dataclass, field
 
 from tcv.lingua import M_
-from tcv.tools.flow_base import ONE_CHAR
+from tcv.tools.flow_base import ONE_CHAR, _ancore
 from tcv.tools.flow_deboli import (
     FORZATO,
     RISOLTO,
     SENZA_PUNTI,
     SOLO_TESTO,
+    UNITO,
     debole,
     decodificato,
     protezione,
@@ -426,7 +427,7 @@ class LibrerieJS:
         for i, a in enumerate(r.args):
             v = a.plain()
             if i and unisce:   # join(BASE, x): anche se x comincia con / resta dentro, basta che non ci sia ".."
-                v = v.prove(lambda c: unite(c, frozenset({"path"})) if SENZA_PUNTI in c else c)
+                v = v.cleaned({UNITO})
             pezzi.append(v)
         out = join(pezzi).prove(lambda c: risolto(c))
         if testa in ("/", "\\"):      # path.join("/", x): i ".." in piu' si fermano alla radice, il risultato non ne ha
@@ -535,9 +536,11 @@ class LibrerieJS:
         """x.replace(/re/, "") senza g: conta solo se guarda l'inizio (togliere i "../" davanti a un percorso normalizzato)."""
         if modello.startswith("^") and "\\.\\." in modello and nuovo == "" and modello.rstrip(")").endswith(("+", "*")):
             return frozenset({SENZA_PUNTI})
-        if ONE_CHAR.fullmatch(modello) or "\\.\\." in modello or re.search(r"[;&|$`<>\"']", modello):
-            nome = "togli-punti" if "\\.\\." in modello else "solo-il-primo"
-            return frozenset({debole(nome, self.mod.path, riga)})
+        if "\\.\\." in modello:
+            return frozenset({debole("togli-punti", self.mod.path, riga)})
+        corpo, inizio, fine = _ancore(modello)      # ancorata toglie un inizio o una fine: non doveva cambiarli tutti
+        if not (inizio or fine) and (ONE_CHAR.fullmatch(corpo) or re.search(r"[;&|$`<>\"']", corpo)):
+            return frozenset({debole("solo-il-primo", self.mod.path, riga)})
         return NIENTE
 
     def _segni_tolti(self, regola: Node, modello: str, nuovo: Node, testo: str | None, riga: int) -> frozenset:

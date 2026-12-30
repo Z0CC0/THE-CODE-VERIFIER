@@ -455,6 +455,61 @@ def _alternative_fuori(corpo: str) -> bool:
     return False
 
 
+def _gruppo(corpo: str) -> int:
+    """Dove si chiude il gruppo aperto dal primo carattere."""
+    aperti = i = 0
+    while i < len(corpo):
+        if corpo[i] == "[":
+            i = _class_end(corpo, i)
+        elif corpo[i] == "\\":
+            i += 1
+        aperti += (corpo[i] == "(") - (corpo[i] == ")")
+        if not aperti:
+            return i
+        i += 1
+    return len(corpo)
+
+
+def _alternative(corpo: str) -> list[str]:
+    """I pezzi divisi dai `|` fuori dai gruppi e dalle classi."""
+    out, i, da = [], 0, 0
+    while i < len(corpo):
+        if corpo[i] == "(":
+            i += _gruppo(corpo[i:])
+        elif corpo[i] == "[":
+            i = _class_end(corpo, i)
+        elif corpo[i] == "\\":
+            i += 1
+        elif corpo[i] == "|":
+            out.append(corpo[da:i])
+            da = i + 1
+        i += 1
+    return [*out, corpo[da:]]
+
+
+def _primi(corpo: str) -> set[str] | None:
+    """I caratteri con cui puo' cominciare un testo riconosciuto; None se non si sa (`.`, `[^...]`, testo vuoto)."""
+    out: set[str] = set()
+    for pezzo in _alternative(corpo):
+        if not pezzo or pezzo.startswith(("(?=", "(?!", "(?<", "\\b", "\\B")):
+            return None
+        if pezzo[0] == "(":
+            fine = _gruppo(pezzo)
+            primi = _primi(re.sub(r"^\((?:\?(?:P?<\w+>|:))?", "", pezzo[:fine]))
+            fine += 1
+        else:
+            primi, fine, _ = _regex_atom(pezzo, 0, 1)
+        if not primi:
+            return None
+        out |= primi
+        if pezzo.startswith(("?", "*", "{0"), fine):    # puo' mancare: allora comincia da cio' che viene dopo
+            resto = _primi(re.sub(r"^(?:[?*]|\{[^}]*\})\??", "", pezzo[fine:]))
+            if resto is None:
+                return None
+            out |= resto
+    return out
+
+
 def caratteri_ammessi(corpo: str) -> str:
     """I caratteri stampabili che un'espressione lascia passare, compresi `.` e `[^...]` (che ne lasciano tanti)."""
     ammessi: set[str] = set()
@@ -512,9 +567,9 @@ def espressione(modello: str, copre: str, piu_righe: bool, file: str, riga: int,
     vero |= sicuri(ammessi)
     if "." not in ammessi:
         vero |= {SENZA_PUNTI}
-        primo, _, _ = _regex_atom(corpo.lstrip("("), 0, 0) if corpo.lstrip("(") else (None, 0, 0)
-        if primo and "/" not in primo:
-            vero |= {NON_ASSOLUTO}
+    primi = _primi(corpo)
+    if primi and not primi & {"/", "\\"} and ":" not in ammessi:   # ne' /etc ne' C:
+        vero |= {NON_ASSOLUTO}
     return vero | {debole("lascia-passare", file, riga)}, falso
 
 

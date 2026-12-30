@@ -239,7 +239,7 @@ class ControlliJS:
             return node[2][-1].endswith(("/", "\\")) if node[2][-1] else self.con_separatore(node[3][-1], mod, passi + 1)
         if node and node[0] == "bin" and node[2] == "+":
             return self.con_separatore(node[4], mod, passi + 1)
-        if node and node[0] == "call" and node[3] and (self.callee_name(node[2], {}) or "").endswith(".join"):
+        if node and node[0] == "call" and node[3] and (self.callee_name(node[2], {}) or "").endswith((".join", "path.normalize")):
             return self.con_separatore(node[3][-1], mod, passi + 1)
         if node and node[0] == "cond":   # BASE.endsWith(sep) ? BASE : BASE + sep
             return self.con_separatore(node[4], mod, passi + 1) or self.con_separatore(node[3], mod, passi + 1)

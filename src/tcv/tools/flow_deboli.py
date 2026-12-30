@@ -29,8 +29,10 @@ CON_BARRA = "con-barra"        # comincia con una barra (il percorso di un indir
 PUBBLICO = "pubblico"          # il nome, cercato adesso, porta a un indirizzo pubblico: vale solo se non si seguono i rinvii
 SENZA_PUNTI = "senza-punti"    # non contiene "..": con un inizio scritto nel codice il percorso resta nella cartella
 NON_ASSOLUTO = "non-assoluto"  # non comincia con /: insieme a SENZA_PUNTI il percorso resta nella cartella
+UNITO = "unito"                # messo dopo una cartella con path.join, che non lascia vincere un percorso assoluto
 FORZATO = "forzato"            # il tipo scritto nel codice non e' stato controllato da nessuno sul dato arrivato da fuori
-SEGNI = frozenset({FORZATO, RISOLTO, SOLO_TESTO, PROTOCOLLO, IN_JSON, TRA_APICI, QUOTATO, CON_BARRA, PUBBLICO, SENZA_PUNTI, NON_ASSOLUTO})
+SEGNI = frozenset({FORZATO, RISOLTO, SOLO_TESTO, PROTOCOLLO, IN_JSON, TRA_APICI, QUOTATO, CON_BARRA, PUBBLICO, SENZA_PUNTI, NON_ASSOLUTO,
+                   UNITO})
 # Segni che limitano una protezione: se il dato era gia' sicuro senza di loro, resta sicuro.
 _LIMITI = (("html", SOLO_TESTO), ("sql", TRA_APICI), ("shell", QUOTATO))
 # Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
@@ -54,6 +56,11 @@ def note(prove: Iterable) -> frozenset:
     return frozenset(p for p in prove if not isinstance(p, str))
 
 
+def per_chi_chiama(prove: frozenset) -> frozenset:
+    """Cio' che il riassunto di una funzione tiene di un dato arrivato in fondo: le note, e se e' passato da path.join."""
+    return note(prove) | (prove & {UNITO})
+
+
 def comuni(a: frozenset, b: frozenset) -> frozenset:
     """Cio' che vale su tutte e due le strade; le note restano tutte (spiegano, non proteggono)."""
     if a == b:
@@ -73,6 +80,12 @@ def unite(prima: frozenset, nuove: frozenset) -> frozenset:
             out -= {segno}
     if RISOLTO in prima and any(isinstance(p, Debole) and p.se_risolto for p in nuove):
         out = frozenset(p for p in out if not (isinstance(p, Debole) and p.se_risolto)) | {"path"}
+    if UNITO in nuove and SENZA_PUNTI in prima:   # in quest'ordine: dopo path.join i ".." non si vedono piu'
+        out |= {"path"}
+    if UNITO in prima:
+        tardi, solo_punti = _PERCHE["punti-tardi"][1], _PERCHE["solo-punti"][1]
+        out = frozenset(Debole(p.tipi, tardi, p.file, p.riga) if isinstance(p, Debole) and p in nuove and p.testo == solo_punti else p
+                        for p in out)
     if REDIRECT_PARTI <= out:
         out |= {"redirect"}
     return out | {"path"} if PERCORSO_PARTI <= out else out
@@ -110,6 +123,9 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
     "solo-punti": (frozenset({"path"}), M_(
         "cerca solo «..», ma un percorso che comincia con / non ne ha bisogno: unito alla cartella la sostituisce. "
         "Risolvere il percorso e controllare che resti nella cartella")),
+    "punti-tardi": (frozenset({"path"}), M_(
+        "cerca i «..» dopo path.join, che li ha gia' tolti: il percorso e' uscito dalla cartella e non se ne vede piu' "
+        "nessuno. Cercarli prima di path.join, o controllare che il percorso cominci con la cartella e il separatore")),
     "estensione": (frozenset({"path"}), M_(
         "guarda solo come finisce il nome: anche «../../altra-cartella/x.pdf» finisce nel modo giusto. Risolvere il percorso "
         "e controllare che resti nella cartella, o tenere solo il nome del file (basename)")),
@@ -166,7 +182,7 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
         "mette una barra rovescia davanti alla virgoletta: se il dato ne contiene gia' una, le due si annullano (e molti "
         "database non la leggono nemmeno). Passare il valore come parametro")),
     "solo-il-primo": (frozenset({"sql", "html", "shell", "path", "template"}), M_(
-        "replace con un testo cambia solo la prima volta che lo trova: le altre restano. Usare replaceAll o "
+        "replace senza l'opzione g cambia solo la prima volta che lo trova: le altre restano. Usare replaceAll o "
         "un'espressione con l'opzione g, meglio ancora una funzione fatta per quello")),
     "tolto-un-pezzo": (TUTTI_I_TESTI, M_(
         "toglie un testo una volta sola: scrivendolo dentro se stesso, dopo quel passaggio ricompare. Non ripulire: "

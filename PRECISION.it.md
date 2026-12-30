@@ -132,7 +132,9 @@ Per la 1.2.2 si sono scritti altri due gruppi, meta' in Python e meta' in JavaSc
 
 Dopo quella prima volta si sono corrette anche le cause dei sette errori del sesto gruppo: per questo nelle tabelle in alto i suoi numeri sono migliori.
 
-Su codice nuovo, quindi, ci si puo' aspettare circa un falso allarme ogni sette punti sicuri, non zero, e fra i pericoli scritti per ingannare ne sfugge almeno uno su dieci. E' un gruppo piccolo: con 30 pericoli e 30 punti sicuri, due o tre casi in piu' o in meno sono normali.
+Il quarto gruppo, che e' ancora chiuso, e' stato contato di nuovo a 1.2.2 finita: 36 pericoli trovati su 40 (erano 25) e 4 falsi allarmi su 40 (erano 9).
+
+Su codice nuovo, quindi, ci si puo' aspettare circa un falso allarme ogni nove punti sicuri, non zero, e fra i pericoli scritti per ingannare ne sfugge almeno uno su dieci. Sono gruppi piccoli: con 70 pericoli e 70 punti sicuri, qualche caso in piu' o in meno e' normale.
 
 ## Cosa questa misura non dice
 

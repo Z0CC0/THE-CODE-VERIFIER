@@ -132,7 +132,9 @@ For 1.2.2 two more groups were written, half in Python and half in JavaScript an
 
 After that first time the causes of the seven mistakes in the sixth group were fixed too: that is why its numbers in the tables above are better.
 
-On new code, then, expect about one false alarm every seven safe spots, not zero, and at least one in ten of the dangers written to deceive is missed. It is a small group: with 30 dangers and 30 safe spots, two or three cases more or less are normal.
+The fourth group, which is still closed, was counted again when 1.2.2 was finished: 36 of 40 dangers found (they were 25) and 4 of 40 false alarms (they were 9).
+
+On new code, then, expect about one false alarm every nine safe spots, not zero, and at least one in ten of the dangers written to deceive is missed. They are small groups: with 70 dangers and 70 safe spots, a few cases more or less are normal.
 
 ## What this measure does not say
 

@@ -11,6 +11,37 @@ entry is the detail. The tag `vX.Y.Z` is pushed with Git after the commit.
 
 "Project A" and "project B" are two large private projects on which every version is tried.
 
+## [1.2.2] - 2026-12-30
+
+### In short
+
+TCV now catches the checks that look enough and are not, and everything the public sees is in English.
+
+- **A check that is not enough is reported**: if data from outside goes through a check that can be bypassed, TCV says which one it is, on which line, why it is not enough and how the right one is written.
+- **More dangers found** in Python and JavaScript/TypeScript: page templates, regular expressions, rebuilt objects, internal addresses, MongoDB filters, objects merged with data from outside. On 80 cases written to deceive and never shown to whoever fixes TCV: 36 dangers of 40 (they were 25), 4 false alarms of 40 (they were 9).
+- **English first**: whoever downloads TCV finds it in English and can choose Italian in the Settings; who already used it finds it as it was. README, changelog, manuals and the VS Code extension are in English too, with Italian where it was.
+- **New license**: PolyForm Noncommercial 1.0.0 with additional terms. TCV can be changed and shared for free giving credit to Z0CC0; it cannot be sold.
+- **What it weighs**: the README has a table with memory, processor, graphics card and disk.
+- **Known limits**: checks on who may see what (authorization) are not covered yet, and one false alarm on a library (werkzeug) is known.
+
+### Added
+
+- `external-to-template`: the text of a template (Jinja, Mako, Django, Tornado, Bottle, EJS, Handlebars, Pug, Nunjucks) built from outside data. Comments, `.tcv.toml`, baselines and verdicts written for `external-to-code` are still valid for it.
+- Rule pages for regular expressions, deserialization, MongoDB filters and recursive merges: 752 pages in all.
+- 120 new cases in `tests/misura` (494 in all): on these TCV goes from 203 to 244 dangers of 247 and from 19 to 0 false alarms. The numbers on code never seen before, which are lower, are in `PRECISION.md`.
+- `scripts/footprint.py` measures memory, processor, graphics card and disk always in the same way.
+
+### Changed
+
+- In TypeScript types, `as`, `!`, decorators and declared properties no longer interrupt the data path.
+- The starting language is English. With the preference `auto` TCV follows the language of the system.
+- `README.md` and `PRECISION.md` are the English pages, `README.it.md` and `PRECISION.it.md` the Italian ones.
+- `CLAUDE.md` is no longer asked for by the command guide's check when it is not there.
+
+### Fixed
+
+- The analysis never ended on code with dictionaries nested inside a loop.
+
 ## [1.2.1] - 2026-12-29
 
 ### In short

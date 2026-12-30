@@ -1,7 +1,7 @@
 {
   "name": "the-code-verifier",
   "displayName": "THE CODE VERIFIER",
-  "description": "Shows THE CODE VERIFIER's (tcv) warnings in the editor: security, secrets, dependencies and probable defects.",
+  "description": "%description%",
   "version": "0.1.0",
   "publisher": "z0cc0",
   "license": "SEE LICENSE IN LICENSE",
@@ -25,13 +25,14 @@
     "sast"
   ],
   "main": "./out/extension.js",
+  "l10n": "./l10n",
   "activationEvents": [
     "onStartupFinished"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In an untrusted workspace TCV always runs with --untrusted (no tool runs project code) and the folder's tcv.comando, tcv.argomenti and tcv.nonFidato settings are ignored.",
+      "description": "%untrustedWorkspaces%",
       "restrictedConfigurations": [
         "tcv.comando",
         "tcv.argomenti",
@@ -43,22 +44,22 @@
     "commands": [
       {
         "command": "tcv.verificaFile",
-        "title": "verify the open file",
+        "title": "%tcv.verificaFile%",
         "category": "TCV"
       },
       {
         "command": "tcv.verificaCambiati",
-        "title": "verify the changed files",
+        "title": "%tcv.verificaCambiati%",
         "category": "TCV"
       },
       {
         "command": "tcv.verificaProgetto",
-        "title": "verify the whole project",
+        "title": "%tcv.verificaProgetto%",
         "category": "TCV"
       },
       {
         "command": "tcv.togliAvvisi",
-        "title": "clear the warnings",
+        "title": "%tcv.togliAvvisi%",
         "category": "TCV"
       }
     ],
@@ -85,13 +86,13 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Verifies every file when you save it: only that file, with the fast tools (`tcv.strumentiAlSalvataggio`). That file's warnings are replaced by the new ones; a new save cancels the previous verification if it is still running. The full verification is the command *TCV: verify the whole project*."
+          "markdownDescription": "%tcv.alSalvataggio%"
         },
         "tcv.comando": {
           "type": "string",
           "default": "tcv",
           "scope": "machine-overridable",
-          "markdownDescription": "The program to run. `tcv` (default): the one installed with pip if it is on the PATH, otherwise the `tcv.cmd` of the TCV repository found on the PATH, in `Desktop\\THE-CODE-VERIFIER`, in `source\\repos\\THE-CODE-VERIFIER` or in the folder written in the Claude Code skill. Or the full path of `tcv.cmd` (started the way it does: the python of the `.venv` next to it, without a shell), or of a python with `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Other `.cmd`, `.bat` and `.ps1` scripts do not start: no shell."
+          "markdownDescription": "%tcv.comando%"
         },
         "tcv.argomenti": {
           "type": "array",
@@ -100,25 +101,25 @@
           },
           "default": [],
           "scope": "machine-overridable",
-          "markdownDescription": "Arguments placed before `scan`. With `tcv.comando` pointing to a python: `[\"-m\", \"tcv\"]`."
+          "markdownDescription": "%tcv.argomenti%"
         },
         "tcv.strumenti": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "markdownDescription": "Tools of the commands (verification of the open file, of the changed files, of the project), comma-separated (passed to `--only`). Empty: all the ones TCV finds suitable. The full list is given by `tcv tools`."
+          "markdownDescription": "%tcv.strumenti%"
         },
         "tcv.strumentiAlSalvataggio": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "markdownDescription": "Tools of the verification on save, comma-separated. Empty: the fast tools, the same as the commit hook (`opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord`), with only the Opengrep rules bundled with TCV: a few seconds per file."
+          "markdownDescription": "%tcv.strumentiAlSalvataggio%"
         },
         "tcv.nonFidato": {
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "markdownDescription": "Treats the project as untrusted (`--untrusted`): TCV does not run the tools that run project code (builds, tests, configuration plugins). In a workspace that VS Code considers untrusted it always applies."
+          "markdownDescription": "%tcv.nonFidato%"
         },
         "tcv.gravitaMinima": {
           "type": "string",
@@ -130,20 +131,20 @@
             "info"
           ],
           "enumDescriptions": [
-            "Only the critical warnings",
-            "Critical and high",
-            "Medium and above",
-            "Low and above",
-            "All of them, even plain information (shown as hints)"
+            "%tcv.gravitaMinima.critical%",
+            "%tcv.gravitaMinima.high%",
+            "%tcv.gravitaMinima.medium%",
+            "%tcv.gravitaMinima.low%",
+            "%tcv.gravitaMinima.info%"
           ],
           "default": "low",
           "scope": "resource",
-          "markdownDescription": "Minimum severity of the warnings to show. critical and high become errors, medium warnings, low information, info hints. It applies from the next verification."
+          "markdownDescription": "%tcv.gravitaMinima%"
         },
         "tcv.barraDiStato": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Shows the number of TCV warnings in the status bar (click: Problems panel)."
+          "markdownDescription": "%tcv.barraDiStato%"
         }
       }
     }

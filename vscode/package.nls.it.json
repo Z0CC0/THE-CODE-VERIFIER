@@ -1,0 +1,21 @@
+{
+  "description": "Mostra nell'editor gli avvisi di THE CODE VERIFIER (tcv): sicurezza, segreti, dipendenze e probabili difetti.",
+  "untrustedWorkspaces": "In uno spazio di lavoro non fidato TCV gira sempre con --untrusted (nessuno strumento esegue codice del progetto) e le impostazioni tcv.comando, tcv.argomenti e tcv.nonFidato della cartella vengono ignorate.",
+  "tcv.verificaFile": "verifica il file aperto",
+  "tcv.verificaCambiati": "verifica i file cambiati",
+  "tcv.verificaProgetto": "verifica tutto il progetto",
+  "tcv.togliAvvisi": "togli gli avvisi",
+  "tcv.alSalvataggio": "Verifica ogni file quando lo salvi: solo quel file, con gli strumenti veloci (`tcv.strumentiAlSalvataggio`). Gli avvisi di quel file vengono sostituiti da quelli nuovi; un salvataggio nuovo annulla la verifica precedente ancora in corso. La verifica completa è il comando *TCV: verifica tutto il progetto*.",
+  "tcv.comando": "Il programma da lanciare. `tcv` (default): quello installato con pip se è nel PATH, altrimenti il `tcv.cmd` del repository di TCV trovato nel PATH, in `Desktop\\THE-CODE-VERIFIER`, in `source\\repos\\THE-CODE-VERIFIER` o nella cartella scritta nella skill di Claude Code. Oppure il percorso completo di `tcv.cmd` (avviato come fa lui: il python di `.venv` accanto, senza shell), o di un python con `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Altri script `.cmd`, `.bat` e `.ps1` non partono: niente shell.",
+  "tcv.argomenti": "Argomenti messi prima di `scan`. Con `tcv.comando` che punta a un python: `[\"-m\", \"tcv\"]`.",
+  "tcv.strumenti": "Strumenti dei comandi (verifica del file aperto, dei file cambiati, del progetto), separati da virgola (passati a `--only`). Vuoto: tutti quelli che TCV trova adatti. L'elenco completo lo dà `tcv tools`.",
+  "tcv.strumentiAlSalvataggio": "Strumenti della verifica al salvataggio, separati da virgola. Vuoto: gli strumenti veloci, gli stessi dell'hook dei commit (`opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord`), con le sole regole di Opengrep incluse in TCV: qualche secondo per file.",
+  "tcv.nonFidato": "Tratta il progetto come non fidato (`--untrusted`): TCV non esegue gli strumenti che lanciano codice del progetto (build, test, plugin di configurazione). In uno spazio di lavoro che VS Code considera non fidato vale sempre.",
+  "tcv.gravitaMinima.critical": "Solo gli avvisi critici",
+  "tcv.gravitaMinima.high": "Critici e alti",
+  "tcv.gravitaMinima.medium": "Da medio in su",
+  "tcv.gravitaMinima.low": "Da basso in su",
+  "tcv.gravitaMinima.info": "Tutti, anche le semplici informazioni (mostrate come suggerimenti)",
+  "tcv.gravitaMinima": "Gravità minima degli avvisi da mostrare. critical e high diventano errori, medium avvisi, low informazioni, info suggerimenti. Vale dalla verifica successiva.",
+  "tcv.barraDiStato": "Mostra nella barra di stato il numero di avvisi di TCV (clic: pannello Problemi)."
+}

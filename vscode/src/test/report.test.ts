@@ -1,7 +1,21 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { almeno, conta, convertiReport, normalizzaPercorso, rigaDaZero } from "../report";
+import {
+  almeno,
+  conta,
+  convertiReport as convertiReportIn,
+  normalizzaPercorso,
+  rigaDaZero,
+  type Conversione,
+  type Gravita,
+} from "../report";
+import { italiano } from "./italiano";
+
+/** I messaggi si controllano in italiano: cosi' passano anche da l10n/bundle.l10n.it.json. */
+function convertiReport(report: unknown, gravitaMinima?: Gravita): Conversione {
+  return convertiReportIn(report, italiano, gravitaMinima);
+}
 
 /** Stessa forma di un report.json vero di `tcv scan --only flow,bandit` (campi non usati tolti). */
 function reportVero(): Record<string, unknown> {

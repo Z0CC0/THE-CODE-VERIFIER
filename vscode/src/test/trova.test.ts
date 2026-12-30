@@ -6,9 +6,15 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { avvia } from "../esegui";
-import { discoVero, trovaTcv, type Ambiente, type Disco } from "../trova";
+import { discoVero, trovaTcv as trovaTcvIn, type Ambiente, type Disco, type Trovato } from "../trova";
+import { italiano } from "./italiano";
 
 const suWindows = process.platform === "win32";
+
+/** I messaggi si controllano in italiano: cosi' passano anche da l10n/bundle.l10n.it.json. */
+function trovaTcv(comando: string, argomenti: readonly string[], amb: Ambiente, d: Disco): Trovato {
+  return trovaTcvIn(comando, argomenti, amb, d, italiano);
+}
 
 /** Un disco finto: i file che ci sono e il loro testo. Le maiuscole su Windows non contano. */
 function disco(file: Record<string, string>): Disco {

@@ -5,6 +5,8 @@
  * fuori dall'editor. extension.ts trasforma il risultato in vscode.Diagnostic.
  */
 
+import type { Traduci } from "./lingua";
+
 export type Gravita = "critical" | "high" | "medium" | "low" | "info";
 export type Livello = "error" | "warning" | "information" | "hint";
 
@@ -19,11 +21,18 @@ const LIVELLO: Record<Gravita, Livello> = {
   info: "hint",
 };
 
-const VERDETTO: Record<string, string> = {
-  confirmed: "confermato",
-  uncertain: "incerto",
-  false_positive: "falso positivo",
-};
+function verdetto(v: string, t: Traduci): string {
+  switch (v) {
+    case "confirmed":
+      return t("confirmed");
+    case "uncertain":
+      return t("uncertain");
+    case "false_positive":
+      return t("false positive");
+    default:
+      return v;
+  }
+}
 
 export interface Collegamento {
   /** Relativo alla radice analizzata, separatore "/". */
@@ -109,20 +118,20 @@ export function rigaDaZero(valore: unknown): number {
   return typeof valore === "number" && Number.isInteger(valore) && valore >= 1 ? valore - 1 : 0;
 }
 
-function messaggio(f: Record<string, unknown>, code: string): string {
+function messaggio(f: Record<string, unknown>, code: string, t: Traduci): string {
   let m = testo(f.message).trim() || code;
   const review = oggetto(f.review);
   if (review) {
     const v = testo(review.verdict);
     const reason = testo(review.reason).trim();
     if (v) {
-      m += ` — revisione: ${VERDETTO[v] ?? v}${reason ? ` (${reason})` : ""}`;
+      m += ` — ${t("review: {0}", verdetto(v, t))}${reason ? ` (${reason})` : ""}`;
     }
   }
   return m;
 }
 
-function passi(trace: unknown, percorsoAvviso: string | null): Collegamento[] {
+function passi(trace: unknown, percorsoAvviso: string | null, t: Traduci): Collegamento[] {
   if (!Array.isArray(trace)) {
     return [];
   }
@@ -135,7 +144,7 @@ function passi(trace: unknown, percorsoAvviso: string | null): Collegamento[] {
     if (p === null) {
       continue;
     }
-    out.push({ path: p, line: rigaDaZero(passo[1]), message: testo(passo[2]) || "passo" });
+    out.push({ path: p, line: rigaDaZero(passo[1]), message: testo(passo[2]) || t("step") });
   }
   return out;
 }
@@ -143,12 +152,12 @@ function passi(trace: unknown, percorsoAvviso: string | null): Collegamento[] {
 /**
  * Trasforma il contenuto di report.json nelle diagnostiche da mostrare.
  * Tiene solo gli avvisi con `status` "active" e gravita' almeno `gravitaMinima`.
- * Lancia un Error se `report` non ha la forma di un report di TCV.
+ * Lancia un Error se `report` non ha la forma di un report di TCV. `t` traduce i testi per la persona.
  */
-export function convertiReport(report: unknown, gravitaMinima: Gravita = "low"): Conversione {
+export function convertiReport(report: unknown, t: Traduci, gravitaMinima: Gravita = "low"): Conversione {
   const r = oggetto(report);
   if (!r || !Array.isArray(r.findings)) {
-    throw new Error("report.json non ha la lista 'findings': non sembra un report di tcv scan");
+    throw new Error(t("report.json has no 'findings' list: it does not look like a tcv scan report"));
   }
 
   const perFile = new Map<string, DiagnosticaPura[]>();
@@ -170,7 +179,7 @@ export function convertiReport(report: unknown, gravitaMinima: Gravita = "low"):
       continue;
     }
     const code = `${testo(f.tool) || "tcv"}/${testo(f.rule_id) || "?"}`;
-    const message = messaggio(f, code);
+    const message = messaggio(f, code, t);
     const path = normalizzaPercorso(f.path);
     if (path === null) {
       senzaFile.push({ code, gravita, message });
@@ -184,7 +193,7 @@ export function convertiReport(report: unknown, gravitaMinima: Gravita = "low"):
       message,
       code,
       source: "TCV",
-      related: passi(f.trace, path),
+      related: passi(f.trace, path, t),
       fingerprint: typeof f.fingerprint === "string" ? f.fingerprint : null,
     };
     const lista = perFile.get(path);
@@ -202,9 +211,9 @@ export function convertiReport(report: unknown, gravitaMinima: Gravita = "low"):
   const strumentiFalliti: StrumentoFallito[] = [];
   if (Array.isArray(r.tools)) {
     for (const voce of r.tools) {
-      const t = oggetto(voce);
-      if (t && testo(t.state) === "failed") {
-        strumentiFalliti.push({ name: testo(t.name) || "?", detail: testo(t.detail) });
+      const s = oggetto(voce);
+      if (s && testo(s.state) === "failed") {
+        strumentiFalliti.push({ name: testo(s.name) || "?", detail: testo(s.detail) });
       }
     }
   }

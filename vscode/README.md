@@ -4,6 +4,9 @@ Shows THE CODE VERIFIER's (`tcv`) warnings in the editor: underlines and the Pro
 Each warning carries the code `<tool>/<rule>` and, when TCV knows it, the data path
 from the input to the dangerous spot (in the related information).
 
+The extension speaks English, or Italian if your VS Code is in Italian. The text of the warnings is in the
+language chosen in TCV.
+
 ## What it needs
 
 TCV, in one of these ways:

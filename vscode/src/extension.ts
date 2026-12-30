@@ -128,23 +128,29 @@ function alSalvataggio(doc: vscode.TextDocument): void {
 async function verificaFileAperto(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
-    void vscode.window.showInformationMessage("TCV: nessun file aperto nell'editor.");
+    void vscode.window.showInformationMessage(vscode.l10n.t("TCV: no file is open in the editor."));
     return;
   }
   const doc = editor.document;
   if (doc.uri.scheme !== "file") {
-    void vscode.window.showInformationMessage("TCV: il file non e' salvato su disco, non c'e' niente da analizzare.");
+    void vscode.window.showInformationMessage(
+      vscode.l10n.t("TCV: the file is not saved on disk, there is nothing to analyze."),
+    );
     return;
   }
   const cartella = vscode.workspace.getWorkspaceFolder(doc.uri);
   if (!cartella) {
     void vscode.window.showWarningMessage(
-      "TCV: il file non e' dentro una cartella aperta. Apri la cartella del progetto: TCV analizza i file rispetto alla sua radice.",
+      vscode.l10n.t(
+        "TCV: the file is not inside an open folder. Open the project's folder: TCV analyzes the files relative to its root.",
+      ),
     );
     return;
   }
   if (doc.isDirty) {
-    canale.appendLine(`[${ora()}] ${doc.uri.fsPath} ha modifiche non salvate: TCV analizza la versione su disco.`);
+    canale.appendLine(
+      `[${ora()}] ${vscode.l10n.t("{0} has unsaved changes: TCV analyzes the version on disk.", doc.uri.fsPath)}`,
+    );
   }
   await verificaUri(doc.uri, cartella, true);
 }
@@ -155,7 +161,10 @@ async function verificaUri(uri: vscode.Uri, cartella: vscode.WorkspaceFolder, ma
     return;
   }
   if (percorsoImpossibile(relativo)) {
-    avvisaErrore(`TCV: il nome del file contiene un a capo e non si puo' passare a tcv: ${JSON.stringify(relativo)}`, manuale);
+    avvisaErrore(
+      vscode.l10n.t("TCV: the file name contains a line break and cannot be passed to tcv: {0}", JSON.stringify(relativo)),
+      manuale,
+    );
     return;
   }
   const chiave = `file:${chiaveDi(uri.fsPath)}`;
@@ -174,29 +183,34 @@ async function verificaUri(uri: vscode.Uri, cartella: vscode.WorkspaceFolder, ma
     }
   }
   if (altrove > 0) {
-    canale.appendLine(`  ${altrove} avvisi su altri file non mostrati (la verifica riguardava solo ${relativo})`);
+    canale.appendLine(
+      `  ${vscode.l10n.t("{0} warnings on other files not shown (only {1} was verified)", altrove, relativo)}`,
+    );
   }
   collezione.set(uri, mie.map((d) => inDiagnostica(d, cartella)));
   aggiornaBarra();
-  canale.appendLine(`  ${mie.length} avvisi su ${relativo}`);
+  const quanti = vscode.l10n.t("{0} warnings on {1}", mie.length, relativo);
+  canale.appendLine(`  ${quanti}`);
   if (manuale) {
-    vscode.window.setStatusBarMessage(`TCV: ${mie.length} avvisi su ${relativo}`, 5000);
+    vscode.window.setStatusBarMessage(`TCV: ${quanti}`, 5000);
   }
 }
 
 async function verificaCambiati(): Promise<void> {
-  await verificaCartelle({ tipo: "cambiati" }, "cambiati", "sui file cambiati");
+  await verificaCartelle({ tipo: "cambiati" }, "cambiati", (n) =>
+    vscode.l10n.t("{0} warnings on the changed files", n),
+  );
 }
 
 /** La verifica completa: tutto il progetto, con tutti gli strumenti (o tcv.strumenti). Puo' durare minuti. */
 async function verificaProgetto(): Promise<void> {
-  await verificaCartelle({ tipo: "tutto" }, "tutto", "nel progetto");
+  await verificaCartelle({ tipo: "tutto" }, "tutto", (n) => vscode.l10n.t("{0} warnings in the project", n));
 }
 
-async function verificaCartelle(modo: Modo, nome: string, dove: string): Promise<void> {
+async function verificaCartelle(modo: Modo, nome: string, quanti: (n: number) => string): Promise<void> {
   const cartelle = vscode.workspace.workspaceFolders ?? [];
   if (cartelle.length === 0) {
-    void vscode.window.showInformationMessage("TCV: apri prima la cartella di un progetto.");
+    void vscode.window.showInformationMessage(vscode.l10n.t("TCV: open a project's folder first."));
     return;
   }
   const riuscite: { cartella: vscode.WorkspaceFolder; conv: Conversione }[] = [];
@@ -226,8 +240,8 @@ async function verificaCartelle(modo: Modo, nome: string, dove: string): Promise
   }
   aggiornaBarra();
   if (riuscite.length > 0) {
-    canale.appendLine(`  ${totale} avvisi ${dove}`);
-    vscode.window.setStatusBarMessage(`TCV: ${totale} avvisi ${dove}`, 5000);
+    canale.appendLine(`  ${quanti(totale)}`);
+    vscode.window.setStatusBarMessage(`TCV: ${quanti(totale)}`, 5000);
   }
 }
 
@@ -253,7 +267,7 @@ async function scansiona(
   const attuale = (): boolean => turni.get(chiave) === turno;
 
   const imp = impostazioni(cartella);
-  const trovato = trovaTcv(imp.comando, imp.argomenti, ambienteVero(), discoVero);
+  const trovato = trovaTcv(imp.comando, imp.argomenti, ambienteVero(), discoVero, vscode.l10n.t);
   if (!trovato.ok) {
     avvisaErrore(`TCV: ${trovato.errore}`, manuale, true);
     return { stato: "errore" };
@@ -271,7 +285,7 @@ async function scansiona(
   try {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), "tcv-vscode-"));
   } catch (err) {
-    avvisaErrore(`TCV: non riesco a creare la cartella provvisoria: ${messaggioDi(err)}`, manuale);
+    avvisaErrore(vscode.l10n.t("TCV: the temporary folder cannot be created: {0}", messaggioDi(err)), manuale);
     return { stato: "errore" };
   }
   try {
@@ -285,7 +299,7 @@ async function scansiona(
       try {
         await fs.writeFile(elenco, `${modo.relativo}\n`, "utf8");
       } catch (err) {
-        avvisaErrore(`TCV: non riesco a scrivere l'elenco dei file: ${messaggioDi(err)}`, manuale);
+        avvisaErrore(vscode.l10n.t("TCV: the list of files cannot be written: {0}", messaggioDi(err)), manuale);
         return { stato: "errore" };
       }
       modoEffettivo = { tipo: "file", relativo: modo.relativo, elenco };
@@ -309,7 +323,7 @@ async function scansiona(
       // tcv.exe del progetto ne' i suoi moduli Python (con python -m tcv) entrano in gioco.
       processo = avvia(tcv.programma, args, tmp, salvataggio ? { ...tcv.env, TCV_REGOLE_INCLUSE: "1" } : tcv.env);
     } catch (err) {
-      avvisaErrore(`TCV: "${tcv.programma}" non parte: ${messaggioDi(err)}`, manuale, true);
+      avvisaErrore(vscode.l10n.t("TCV: \"{0}\" does not start: {1}", tcv.programma, messaggioDi(err)), manuale, true);
       return { stato: "errore" };
     }
     inCorso.set(chiave, processo);
@@ -324,7 +338,7 @@ async function scansiona(
     });
 
     if (esito.annullato || !attuale()) {
-      canale.appendLine("  annullata: e' partita una verifica piu' nuova");
+      canale.appendLine(`  ${vscode.l10n.t("canceled: a newer verification has started")}`);
       return { stato: "superata" };
     }
     const stderr = esito.stderr.trim();
@@ -335,15 +349,21 @@ async function scansiona(
       const e = esito.erroreAvvio;
       const msg =
         e.code === "ENOENT"
-          ? `TCV: non trovo il programma "${tcv.programma}". Metti in tcv.comando il percorso di tcv.cmd di TCV, ` +
-            `oppure il python dove e' installato e in tcv.argomenti ["-m", "tcv"].`
-          : `TCV: "${tcv.programma}" non parte (${e.code ?? e.message}).`;
+          ? vscode.l10n.t(
+              "TCV: the program \"{0}\" was not found. Put in tcv.comando the path of TCV's tcv.cmd, or the python where it is installed and [\"-m\", \"tcv\"] in tcv.argomenti.",
+              tcv.programma,
+            )
+          : vscode.l10n.t("TCV: \"{0}\" does not start ({1}).", tcv.programma, e.code ?? e.message);
       avvisaErrore(msg, manuale, true);
       return { stato: "errore" };
     }
-    canale.appendLine(`  codice d'uscita ${esito.codice ?? "nessuno (processo chiuso)"}`);
+    const uscita =
+      esito.codice === null
+        ? vscode.l10n.t("no exit code (process closed)")
+        : vscode.l10n.t("exit code {0}", esito.codice);
+    canale.appendLine(`  ${uscita}`);
     if (esito.codice === 2) {
-      avvisaErrore(`TCV: errore d'uso. ${rigaDErrore(stderr) || "Dettagli nel canale THE CODE VERIFIER."}`, manuale);
+      avvisaErrore(vscode.l10n.t("TCV: usage error. {0}", rigaDErrore(stderr) || dettagliNelCanale()), manuale);
       return { stato: "errore" };
     }
 
@@ -352,16 +372,20 @@ async function scansiona(
       testo = await fs.readFile(path.join(out, "report.json"), "utf8");
     } catch {
       avvisaErrore(
-        `TCV non ha scritto il report (codice ${esito.codice ?? "?"}). ${rigaDErrore(stderr) || "Dettagli nel canale THE CODE VERIFIER."}`,
+        vscode.l10n.t(
+          "TCV did not write the report (code {0}). {1}",
+          esito.codice ?? "?",
+          rigaDErrore(stderr) || dettagliNelCanale(),
+        ),
         manuale,
       );
       return { stato: "errore" };
     }
     let conv: Conversione;
     try {
-      conv = convertiReport(JSON.parse(testo) as unknown, imp.gravitaMinima);
+      conv = convertiReport(JSON.parse(testo) as unknown, vscode.l10n.t, imp.gravitaMinima);
     } catch (err) {
-      avvisaErrore(`TCV: report.json illeggibile: ${messaggioDi(err)}`, manuale);
+      avvisaErrore(vscode.l10n.t("TCV: report.json cannot be read: {0}", messaggioDi(err)), manuale);
       return { stato: "errore" };
     }
     if (!attuale()) {
@@ -377,21 +401,30 @@ async function scansiona(
 /** Scrive nel canale cio' che il report dice oltre agli avvisi. */
 function riassumi(conv: Conversione, codice: number | null, manuale: boolean): void {
   if (codice === 1) {
-    canale.appendLine("  soglia di gravita' superata (il report c'e' comunque)");
+    canale.appendLine(`  ${vscode.l10n.t("severity threshold exceeded (the report is there anyway)")}`);
   }
   for (const s of conv.strumentiFalliti) {
-    canale.appendLine(`  strumento fallito: ${s.name}${s.detail ? ` — ${s.detail}` : ""}`);
+    canale.appendLine(`  ${vscode.l10n.t("tool failed: {0}", s.detail ? `${s.name} — ${s.detail}` : s.name)}`);
   }
   for (const w of conv.avvertimenti) {
-    canale.appendLine(`  avvertimento: ${w}`);
+    canale.appendLine(`  ${vscode.l10n.t("warning: {0}", w)}`);
   }
   for (const a of conv.senzaFile) {
-    canale.appendLine(`  avviso senza file (non mostrabile nell'editor): [${a.gravita}] ${a.code}: ${a.message}`);
+    const avviso = vscode.l10n.t(
+      "warning without a file (it cannot be shown in the editor): [{0}] {1}: {2}",
+      a.gravita,
+      a.code,
+      a.message,
+    );
+    canale.appendLine(`  ${avviso}`);
   }
   if (codice === 3 || conv.strumentiFalliti.length > 0) {
     const nomi = conv.strumentiFalliti.map((s) => s.name).join(", ");
     avvisaAttenzione(
-      `TCV: uno o piu' strumenti non sono riusciti a girare${nomi ? ` (${nomi})` : ""}: gli avvisi mostrati possono essere incompleti.`,
+      vscode.l10n.t(
+        "TCV: one or more tools could not run{0}: the warnings shown may be incomplete.",
+        nomi ? ` (${nomi})` : "",
+      ),
       manuale,
     );
   }
@@ -461,10 +494,10 @@ function aggiornaBarra(): void {
   });
   if (scansioniAttive > 0) {
     barra.text = `$(sync~spin) TCV ${n}`;
-    barra.tooltip = `${NOME}: verifica in corso; ${n} avvisi finora. Clic: pannello Problemi.`;
+    barra.tooltip = vscode.l10n.t("{0}: verification in progress; {1} warnings so far. Click: Problems panel.", NOME, n);
   } else {
     barra.text = `$(shield) TCV ${n}`;
-    barra.tooltip = `${NOME}: ${n} avvisi. Clic: pannello Problemi.`;
+    barra.tooltip = vscode.l10n.t("{0}: {1} warnings. Click: Problems panel.", NOME, n);
   }
   barra.show();
 }
@@ -479,7 +512,8 @@ function avvisaErrore(messaggio: string, manuale: boolean, conImpostazioni = fal
     return;
   }
   erroriMostrati.add(messaggio);
-  const azioni = conImpostazioni ? ["Apri le impostazioni", "Mostra il canale"] : ["Mostra il canale"];
+  const canaleAzione = vscode.l10n.t("Show the channel");
+  const azioni = conImpostazioni ? [vscode.l10n.t("Open the settings"), canaleAzione] : [canaleAzione];
   void vscode.window.showErrorMessage(messaggio, ...azioni).then(gestisciAzione);
 }
 
@@ -488,13 +522,13 @@ function avvisaAttenzione(messaggio: string, manuale: boolean): void {
     return;
   }
   erroriMostrati.add(messaggio);
-  void vscode.window.showWarningMessage(messaggio, "Mostra il canale").then(gestisciAzione);
+  void vscode.window.showWarningMessage(messaggio, vscode.l10n.t("Show the channel")).then(gestisciAzione);
 }
 
 function gestisciAzione(scelta: string | undefined): void {
-  if (scelta === "Mostra il canale") {
+  if (scelta === vscode.l10n.t("Show the channel")) {
     canale.show(true);
-  } else if (scelta === "Apri le impostazioni") {
+  } else if (scelta === vscode.l10n.t("Open the settings")) {
     void vscode.commands.executeCommand("workbench.action.openSettings", "@ext:z0cc0.the-code-verifier");
   }
 }
@@ -519,10 +553,14 @@ function ora(): string {
   return new Date().toLocaleTimeString("it-IT");
 }
 
-/** La riga di stderr che dice l'errore: "errore: ..." di tcv, altrimenti l'ultima (in un traceback, l'eccezione). */
+/** La riga di stderr che dice l'errore: "errore: ..." di tcv ("error: ..." se parla inglese), altrimenti l'ultima (in un traceback, l'eccezione). */
 function rigaDErrore(testo: string): string {
   const righe = testo.split(/\r?\n/).map((r) => r.trim()).filter((r) => r !== "");
-  return righe.find((r) => r.startsWith("errore:")) ?? righe[righe.length - 1] ?? "";
+  return righe.find((r) => /^errore?:/.test(r)) ?? righe[righe.length - 1] ?? "";
+}
+
+function dettagliNelCanale(): string {
+  return vscode.l10n.t("The details are in the output channel THE CODE VERIFIER.");
 }
 
 function messaggioDi(err: unknown): string {

@@ -6,12 +6,15 @@
  * `tcv.cmd`: il Python di `.venv` accanto a lui (poi TCV_PYTHON, poi python dal PATH), `-P -m tcv.cli`, PYTHONPATH
  * verso la sua cartella `src` e PYTHONUTF8=1.
  *
- * Modulo puro (niente "vscode"): il disco e l'ambiente arrivano come parametri, cosi' si collauda con `node --test`.
+ * Modulo puro (niente "vscode"): il disco, l'ambiente e la traduzione dei messaggi arrivano come parametri, cosi' si
+ * collauda con `node --test`.
  */
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+
+import type { Traduci } from "./lingua";
 
 export interface Disco {
   /** true se `p` e' un file. */
@@ -144,36 +147,42 @@ export function postiNoti(amb: Ambiente, disco: Disco): string[] {
 }
 
 /** Il Python per un tcv.cmd: quello di .venv accanto, poi TCV_PYTHON, poi python dal PATH (l'ordine di tcv.cmd). */
-function pythonPer(cartella: string, amb: Ambiente, disco: Disco): { python: string; quale: string } | undefined {
+function pythonPer(
+  cartella: string,
+  amb: Ambiente,
+  disco: Disco,
+  t: Traduci,
+): { python: string; quale: string } | undefined {
   const p = percorsi(amb);
   const venv =
     amb.piattaforma === "win32" ? p.join(cartella, ".venv", "Scripts", "python.exe") : p.join(cartella, ".venv", "bin", "python");
   if (disco.file(venv)) {
-    return { python: venv, quale: "il python di .venv" };
+    return { python: venv, quale: t("the python of .venv") };
   }
   const scelto = (amb.env.TCV_PYTHON ?? "").trim().replace(/^"(.*)"$/, "$1");
   if (scelto !== "" && p.isAbsolute(scelto) && disco.file(scelto)) {
     return { python: scelto, quale: "TCV_PYTHON" };
   }
   const dalPath = nelPath(amb.piattaforma === "win32" ? "python" : "python3", amb, disco)[0];
-  return dalPath ? { python: dalPath, quale: "python dal PATH" } : undefined;
+  return dalPath ? { python: dalPath, quale: t("python from the PATH") } : undefined;
 }
 
 /** Come avvia TCV un tcv.cmd (Windows) o un tcv.sh (che altrove parte da solo, senza shell). */
-export function avvioDaLanciatore(lanciatore: string, amb: Ambiente, disco: Disco): Trovato {
+export function avvioDaLanciatore(lanciatore: string, amb: Ambiente, disco: Disco, t: Traduci): Trovato {
   const p = percorsi(amb);
   if (amb.piattaforma !== "win32") {
     return { ok: true, avvio: { programma: lanciatore, argomenti: [], env: {}, origine: lanciatore } };
   }
   const cartella = p.dirname(lanciatore);
-  const py = pythonPer(cartella, amb, disco);
+  const py = pythonPer(cartella, amb, disco, t);
   if (!py) {
     return {
       ok: false,
-      errore:
-        `TCV e' in ${cartella}, ma non trovo un Python per avviarlo: ne' ${p.join(cartella, ".venv", "Scripts", "python.exe")}, ` +
-        `ne' TCV_PYTHON, ne' python nel PATH. Crea l'ambiente di TCV (vedi il suo README) oppure metti in tcv.comando ` +
-        `il percorso di un python 3.11 o piu' recente e in tcv.argomenti ["-m", "tcv"].`,
+      errore: t(
+        "TCV is in {0}, but no Python was found to start it: no {1}, no TCV_PYTHON, no python on the PATH. Create TCV's environment (see its README), or put in tcv.comando the path of a python 3.11 or later and [\"-m\", \"tcv\"] in tcv.argomenti.",
+        cartella,
+        p.join(cartella, ".venv", "Scripts", "python.exe"),
+      ),
     };
   }
   const src = p.join(cartella, "src");
@@ -185,7 +194,7 @@ export function avvioDaLanciatore(lanciatore: string, amb: Ambiente, disco: Disc
       // -P: la cartella di lavoro non entra in sys.path (come in tcv.cmd)
       argomenti: ["-P", "-m", "tcv.cli"],
       env: { PYTHONPATH: prima ? `${src};${prima}` : src, PYTHONUTF8: "1" },
-      origine: `${lanciatore}, con ${py.quale} (${py.python})`,
+      origine: t("{0}, with {1} ({2})", lanciatore, py.quale, py.python),
     },
   };
 }
@@ -200,29 +209,40 @@ function eScript(comando: string): RegExpExecArray | null {
  * - il percorso di tcv.cmd di TCV: il suo Python con `-P -m tcv.cli` (vedi avvioDaLanciatore);
  * - `tcv` (il valore di default): tcv.exe nel PATH; se non c'e', tcv.cmd nel PATH o nei posti noti.
  */
-export function trovaTcv(comando: string, argomenti: readonly string[], amb: Ambiente, disco: Disco): Trovato {
+export function trovaTcv(
+  comando: string,
+  argomenti: readonly string[],
+  amb: Ambiente,
+  disco: Disco,
+  t: Traduci,
+): Trovato {
   const c = comando.trim().replace(/^"(.*)"$/, "$1");
   const p = percorsi(amb);
   const suWindows = amb.piattaforma === "win32";
   if (c === "") {
-    return { ok: false, errore: "L'impostazione tcv.comando e' vuota: indica il programma tcv, il percorso di tcv.cmd o il python dove e' installato TCV." };
+    return {
+      ok: false,
+      errore: t(
+        "The tcv.comando setting is empty: give the tcv program, the path of tcv.cmd or the python where TCV is installed.",
+      ),
+    };
   }
-  const conArgomenti = (t: Trovato): Trovato =>
-    t.ok ? { ok: true, avvio: { ...t.avvio, argomenti: [...t.avvio.argomenti, ...argomenti] } } : t;
+  const conArgomenti = (r: Trovato): Trovato =>
+    r.ok ? { ok: true, avvio: { ...r.avvio, argomenti: [...r.avvio.argomenti, ...argomenti] } } : r;
 
   const script = eScript(c);
   if (script) {
     const tipo = script[1]!.toLowerCase();
     if (suWindows && tipo !== "ps1" && p.isAbsolute(c) && eLanciatoreDiTcv(c, amb, disco)) {
-      return conArgomenti(avvioDaLanciatore(c, amb, disco));
+      return conArgomenti(avvioDaLanciatore(c, amb, disco, t));
     }
     return {
       ok: false,
-      errore:
-        `tcv.comando punta a uno script .${tipo} (${c}) che non e' il tcv.cmd di TCV: l'estensione avvia i programmi ` +
-        `senza shell, cosi' un nome di file non puo' diventare un comando, e senza shell uno script .${tipo} non parte. ` +
-        `Metti in tcv.comando il percorso completo del tcv.cmd di TCV (la cartella con src\\tcv accanto), oppure il python ` +
-        `dove e' installato TCV (es. C:\\percorso\\.venv\\Scripts\\python.exe) e in tcv.argomenti ["-m", "tcv"].`,
+      errore: t(
+        "tcv.comando points to a .{0} script ({1}) that is not TCV's tcv.cmd: the extension starts programs without a shell, so a file name can never become a command, and without a shell a .{0} script does not start. Put in tcv.comando the full path of TCV's tcv.cmd (the folder with src\\tcv next to it), or the python where TCV is installed (e.g. C:\\path\\.venv\\Scripts\\python.exe) and [\"-m\", \"tcv\"] in tcv.argomenti.",
+        tipo,
+        c,
+      ),
     };
   }
   const conCartella = c.includes("/") || (suWindows && c.includes("\\"));
@@ -230,7 +250,10 @@ export function trovaTcv(comando: string, argomenti: readonly string[], amb: Amb
     if (!disco.file(c)) {
       return {
         ok: false,
-        errore: `tcv.comando indica ${c}, che non c'e'. Metti il percorso di tcv.cmd di TCV o del python dove e' installato.`,
+        errore: t(
+          "tcv.comando points to {0}, which does not exist. Put the path of TCV's tcv.cmd or of the python where it is installed.",
+          c,
+        ),
       };
     }
     return conArgomenti({ ok: true, avvio: { programma: c, argomenti: [], env: {}, origine: c } });
@@ -242,22 +265,24 @@ export function trovaTcv(comando: string, argomenti: readonly string[], amb: Amb
   if (c.toLowerCase() !== "tcv") {
     return {
       ok: false,
-      errore: `Non trovo il programma "${c}" (tcv.comando) nelle cartelle del PATH. Metti il percorso completo.`,
+      errore: t("The program \"{0}\" (tcv.comando) was not found in the folders of the PATH. Put its full path.", c),
     };
   }
   const nome = suWindows ? "tcv.cmd" : "tcv.sh";
   const candidati = [...nelPath("tcv", amb, disco, suWindows ? [".cmd"] : [".sh"]), ...postiNoti(amb, disco)];
   for (const lanciatore of candidati) {
     if (eLanciatoreDiTcv(lanciatore, amb, disco)) {
-      return conArgomenti(avvioDaLanciatore(lanciatore, amb, disco));
+      return conArgomenti(avvioDaLanciatore(lanciatore, amb, disco, t));
     }
   }
   const posti = postiNoti(amb, disco).map((x) => p.dirname(x));
   return {
     ok: false,
-    errore:
-      `Non trovo TCV: niente tcv nel PATH, ne' ${nome} nel PATH o in ${posti.join(", ")}. ` +
-      `Metti in tcv.comando il percorso completo di ${nome} (es. ${suWindows ? "C:\\...\\THE-CODE-VERIFIER\\tcv.cmd" : "/.../THE-CODE-VERIFIER/tcv.sh"}), ` +
-      `oppure il python dove e' installato TCV e in tcv.argomenti ["-m", "tcv"].`,
+    errore: t(
+      "Cannot find TCV: no tcv on the PATH, and no {0} on the PATH or in {1}. Put in tcv.comando the full path of {0} (e.g. {2}), or the python where TCV is installed and [\"-m\", \"tcv\"] in tcv.argomenti.",
+      nome,
+      posti.join(", "),
+      suWindows ? "C:\\...\\THE-CODE-VERIFIER\\tcv.cmd" : "/.../THE-CODE-VERIFIER/tcv.sh",
+    ),
   };
 }

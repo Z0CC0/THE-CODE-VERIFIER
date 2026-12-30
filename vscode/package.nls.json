@@ -1,0 +1,21 @@
+{
+  "description": "Shows THE CODE VERIFIER's (tcv) warnings in the editor: security, secrets, dependencies and probable defects.",
+  "untrustedWorkspaces": "In an untrusted workspace TCV always runs with --untrusted (no tool runs project code) and the folder's tcv.comando, tcv.argomenti and tcv.nonFidato settings are ignored.",
+  "tcv.verificaFile": "verify the open file",
+  "tcv.verificaCambiati": "verify the changed files",
+  "tcv.verificaProgetto": "verify the whole project",
+  "tcv.togliAvvisi": "clear the warnings",
+  "tcv.alSalvataggio": "Verifies every file when you save it: only that file, with the fast tools (`tcv.strumentiAlSalvataggio`). That file's warnings are replaced by the new ones; a new save cancels the previous verification if it is still running. The full verification is the command *TCV: verify the whole project*.",
+  "tcv.comando": "The program to run. `tcv` (default): the one installed with pip if it is on the PATH, otherwise the `tcv.cmd` of the TCV repository found on the PATH, in `Desktop\\THE-CODE-VERIFIER`, in `source\\repos\\THE-CODE-VERIFIER` or in the folder written in the Claude Code skill. Or the full path of `tcv.cmd` (started the way it does: the python of the `.venv` next to it, without a shell), or of a python with `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Other `.cmd`, `.bat` and `.ps1` scripts do not start: no shell.",
+  "tcv.argomenti": "Arguments placed before `scan`. With `tcv.comando` pointing to a python: `[\"-m\", \"tcv\"]`.",
+  "tcv.strumenti": "Tools of the commands (verification of the open file, of the changed files, of the project), comma-separated (passed to `--only`). Empty: all the ones TCV finds suitable. The full list is given by `tcv tools`.",
+  "tcv.strumentiAlSalvataggio": "Tools of the verification on save, comma-separated. Empty: the fast tools, the same as the commit hook (`opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord`), with only the Opengrep rules bundled with TCV: a few seconds per file.",
+  "tcv.nonFidato": "Treats the project as untrusted (`--untrusted`): TCV does not run the tools that run project code (builds, tests, configuration plugins). In a workspace that VS Code considers untrusted it always applies.",
+  "tcv.gravitaMinima.critical": "Only the critical warnings",
+  "tcv.gravitaMinima.high": "Critical and high",
+  "tcv.gravitaMinima.medium": "Medium and above",
+  "tcv.gravitaMinima.low": "Low and above",
+  "tcv.gravitaMinima.info": "All of them, even plain information (shown as hints)",
+  "tcv.gravitaMinima": "Minimum severity of the warnings to show. critical and high become errors, medium warnings, low information, info hints. It applies from the next verification.",
+  "tcv.barraDiStato": "Shows the number of TCV warnings in the status bar (click: Problems panel)."
+}

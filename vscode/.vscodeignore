@@ -1,4 +1,5 @@
-# Nel pacchetto vanno solo out/ (senza collaudi e mappe), package.json, README.md e LICENSE.
+# Nel pacchetto vanno solo out/ (senza collaudi e mappe), l10n/, package.json, package.nls*.json,
+# README.md e LICENSE.
 src/**
 out/test/**
 out/**/*.map

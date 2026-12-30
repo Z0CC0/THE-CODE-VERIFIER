@@ -266,3 +266,17 @@ def test_silent_engine_does_not_hang(tmp_path):
     inizio = time.monotonic()
     perche = t.avvia_motore(attesa=3)
     assert perche and "non e' partito" in perche and time.monotonic() - inizio < 30 and not t.ha_motore
+
+
+def test_claude_md_counts_only_when_it_is_there(tmp_path):
+    """CLAUDE.md can stay on the computer of who writes the program: missing is fine, without the pointer is not."""
+    from tcv.tools.guida import controlla_file
+
+    def rimandi():
+        return [f.path for f in controlla_file(tmp_path, "prova") if f.rule_id == "guida-rimandi"]
+    (tmp_path / "AGENTS.md").write_text("status, commands, describe\n", encoding="utf-8")
+    assert rimandi() == [None]  # README.md manca
+    (tmp_path / "README.md").write_text("Leggere AGENTS.md\n", encoding="utf-8")
+    assert rimandi() == []
+    (tmp_path / "CLAUDE.md").write_text("Regole\n", encoding="utf-8")
+    assert rimandi() == ["CLAUDE.md"]

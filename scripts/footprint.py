@@ -1,11 +1,12 @@
 """How much THE CODE VERIFIER weighs: the numbers of the README table.
 
-    python scripts/footprint.py engine            one full check of the reference project (TCV itself at v1.2.0)
+    python scripts/footprint.py engine            one full check of the reference project
     python scripts/footprint.py engine --source <folder with src/tcv>   the same check, with another version
     python scripts/footprint.py window <pid> [seconds]                  a window that is already open (Windows)
 
-Always the same way, so that two versions can be compared: same computer, same reference project, an empty cache,
-the analysis tools already installed (TCV_TOOLS_READONLY_DIR may point at them). Memory and processor time of a check
+Always the same way, so that two versions can be compared: same computer, same reference project (TCV itself at
+v1.2.0, without the window: compiling it would download libraries and measure the network), an empty cache, the
+analysis tools already installed (TCV_TOOLS_READONLY_DIR may point at them). Memory and processor time of a check
 include every program TCV starts: on Windows they all live in one job object, and the system does the sum.
 """
 
@@ -69,7 +70,8 @@ def reference(into: Path) -> Path:
     """The reference project, taken out of this repository's own history."""
     tar = into / "reference.tar"
     # tcv: ignore[B603,B607] git with fixed arguments
-    subprocess.run(["git", "-C", str(ROOT), "archive", "-o", str(tar), REFERENCE], check=True)
+    subprocess.run(["git", "-C", str(ROOT), "archive", "-o", str(tar), REFERENCE, "--", ".",
+                    ":(exclude)finestra"], check=True)
     with tarfile.open(tar) as t:
         t.extractall(into / "reference", filter="data")
     tar.unlink()
@@ -78,7 +80,7 @@ def reference(into: Path) -> Path:
 
 def engine(source: Path) -> dict:
     read = _job()
-    with tempfile.TemporaryDirectory(prefix="tcv-footprint-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="tcv-footprint-", ignore_cleanup_errors=True) as tmp:
         project = reference(Path(tmp))
         env = dict(os.environ, PYTHONPATH=str(source / "src"), TCV_HOME=str(Path(tmp) / "home"), PYTHONUTF8="1")
         before = read()[1]

@@ -83,16 +83,20 @@ def engine(source: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="tcv-footprint-", ignore_cleanup_errors=True) as tmp:
         project = reference(Path(tmp))
         env = dict(os.environ, PYTHONPATH=str(source / "src"), TCV_HOME=str(Path(tmp) / "home"), PYTHONUTF8="1")
+        tcv = [sys.executable, "-m", "tcv", "scan"]
+        # tcv: ignore[B603] this Python, fixed arguments
+        known = subprocess.run([*tcv, "--help"], env=env, capture_output=True, text=True, check=True).stdout
+        history = ["--no-history"] if "--no-history" in known else []  # the first versions did not have it
         before = read()[1]
         start = time.perf_counter()
         # tcv: ignore[B603] this Python, fixed arguments
-        run = subprocess.run([sys.executable, "-m", "tcv", "scan", str(project), "--no-history", "--out",
-                              str(Path(tmp) / "report")], env=env, capture_output=True, check=False)
+        run = subprocess.run([*tcv, str(project), *history, "--out", str(Path(tmp) / "report")], env=env,
+                             capture_output=True, check=False)
         seconds = time.perf_counter() - start
         peak, after = read()
         report = json.loads((Path(tmp) / "report" / "report.json").read_text(encoding="utf-8"))
     cpu = (after.TotalUserTime + after.TotalKernelTime - before.TotalUserTime - before.TotalKernelTime) / 1e7
-    return {"version": report["version"], "exit": run.returncode, "seconds": round(seconds, 1),
+    return {"version": report.get("version"), "exit": run.returncode, "seconds": round(seconds, 1),
             "ram_peak_mb": round(peak / MB), "cpu_seconds": round(cpu, 1),
             "cpu_percent_of_the_pc": round(100 * cpu / seconds / (os.cpu_count() or 1), 1),
             "programs_started": after.TotalProcesses - before.TotalProcesses}

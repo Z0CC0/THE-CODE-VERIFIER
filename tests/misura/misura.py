@@ -145,7 +145,8 @@ PAROLE = {
            "strumento": "Tool", "solo": "Found only by it", "su": "of", "tutto": "**all together**",
            "i primi 40 casi": "the first 40 cases", "i casi aggiunti": "the added cases", "i casi alla cieca": "the blind cases",
            "altri linguaggi": "other languages", "accessi": "access", "cifratura": "encryption", "codice": "code", "comandi": "commands",
-           "indirizzi": "addresses", "oggetti": "objects", "pagine": "pages", "percorsi": "paths", "reindirizzamenti": "redirects", "sql": "sql"},
+           "indirizzi": "addresses", "oggetti": "objects", "pagine": "pages", "percorsi": "paths", "reindirizzamenti": "redirects", "sql": "sql",
+           "espressioni": "regular expressions", "modelli": "templates", "ricostruzione": "deserialization"},
 }
 
 

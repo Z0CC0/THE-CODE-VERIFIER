@@ -179,6 +179,21 @@ function dentro(base: string, nome: string) {
 }
 app.get("/x", (req, res) => { const p = dentro(BASE, req.query.v.replace(/\\?v=\\d+$/, "")); if (p) fs.readFile(p, () => {}); });
 """}, []),
+    "gli argomenti del comando tolti i primi due": ({"a.js": TESTA + """
+const argv = process.argv.slice(2);
+cp.exec("git log " + argv[0]);
+"""}, ["shell"]),
+    "node e il nome del programma": ({"a.js": TESTA + """
+cp.exec(process.argv[0] + " " + process.argv[1]);
+"""}, []),
+    "la richiesta porta una riga di comando": ({"a.js": TESTA + """
+function main(argv = process.argv.slice(2)) { fs.readFile(argv[0], () => {}); cp.exec("git log " + argv[1]); }
+app.get("/x", (req, res) => { main(req.query.argv); });
+"""}, ["shell"]),
+    "la richiesta non porta una riga di comando": ({"a.js": TESTA + """
+function main(argv = []) { fs.readFile(argv[0], () => {}); }
+app.get("/x", (req, res) => { main(req.query.argv); });
+"""}, ["path"]),
     "funzione che controlla": ({"a.js": TESTA + """
 const sicuro = (p) => !p.includes("/");
 app.get("/x", (req, res) => { const v = req.query.v; if (!sicuro(v)) return; fs.readFile(path.join(BASE, v), () => {}); });

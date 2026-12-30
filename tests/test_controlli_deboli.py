@@ -248,6 +248,44 @@ def test_porte_d_ingresso_nuove(codice):
     assert _tipi(flow.analyze({"app.py": codice})[0]) == ["path"]
 
 
+_COMANDO = ("import argparse, os, sys\nfrom flask import Flask, request\napp = Flask(__name__)\nap = argparse.ArgumentParser()\n"
+            "def main({firma}):\n    {riga}\n    os.system('git log ' + argv[1])\n    return open(argv[0]).read()\n"
+            "@app.post('/fai')\ndef fai():\n    return main(request.json['argv'])\n")
+
+
+@pytest.mark.parametrize("riga", ["argv = sys.argv[1:] if argv is None else argv", "argv = argv or sys.argv[1:]",
+                                  "argv = list(sys.argv[1:] if argv is None else argv)",
+                                  "if argv is None:\n        argv = sys.argv[1:]", "opzioni = ap.parse_args(argv)"])
+def test_la_riga_di_comando_portata_da_una_richiesta(riga):
+    """main(argv=None): chi manda la riga di comando a un programma puo' gia' fargli aprire cio' che vuole; i comandi di
+    sistema restano segnalati."""
+    assert _tipi(flow.analyze({"app.py": _COMANDO.format(firma="argv=None", riga=riga)})[0]) == ["shell"]
+
+
+@pytest.mark.parametrize(("firma", "riga"), [("argv", "opzioni = ap.parse_args(sys.argv[1:])"), ("argv=None", "argv = argv or []"),
+                                             ("argv=None", "altro = sys.argv[1:]"), ("argv", "argv = argv or sys.argv[1:]")])
+def test_un_elenco_che_non_e_la_riga_di_comando(firma, riga):
+    assert _tipi(flow.analyze({"app.py": _COMANDO.format(firma=firma, riga=riga)})[0]) == ["path", "shell"]
+
+
+def test_server_di_python_derivato(tmp_path):
+    """class Server(ThreadingHTTPServer): anche in un altro file, anche con l'indirizzo scritto nel suo __init__."""
+    from tcv.tools.ascolto import Ascolti
+    server = "from http.server import ThreadingHTTPServer\nclass Server(ThreadingHTTPServer):\n    daemon_threads = True\n"
+    con_init = ("from http.server import ThreadingHTTPServer\nfrom g import F\nclass Server(ThreadingHTTPServer):\n"
+                "    def __init__(self, porta):\n        super().__init__(({host}, porta), F)\n")
+    gestore = "from http.server import BaseHTTPRequestHandler\nclass F(BaseHTTPRequestHandler):\n    pass\n"
+
+    def avvii(file):
+        return [(a.dove, a.locale) for a in Ascolti(tmp_path, sorted(file), file).avvii]
+    for host, locale in (("'127.0.0.1'", True), ("''", False)):
+        avvio = f"from g import F\nfrom s import Server\nServer(({host}, 8000), F).serve_forever()\n"
+        assert avvii({"a.py": avvio, "g.py": gestore, "s.py": server}) == [("a.py:3", locale)]
+        dentro = {"a.py": "from s import Server\nServer(8000).serve_forever()\n", "g.py": gestore, "s.py": con_init.format(host=host)}
+        assert avvii(dentro) == [("s.py:5", locale)]
+    assert avvii({"a.py": "from s import Server\nServer(8000)\n", "s.py": "class Server:\n    pass\n"}) == []
+
+
 def test_server_di_python_solo_su_questo_computer(tmp_path):
     from tcv.tools.ascolto import Ascolti
     codice = ("from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nclass F(BaseHTTPRequestHandler):\n    pass\n"

@@ -44,6 +44,7 @@ SEVERITY = {
     "prototype": {"web": H, "page": M, "ipc": M, "net": M, "discord": M},
     "regex": {"web": M},
 }
+NON_DA_QUI = frozenset(k for k, v in SEVERITY.items() if "local" not in v)   # cio' che chi avvia il programma puo' gia' fare
 # "discord": cio' che scrive chiunque su Discord (messaggi, nomi, stati) e arriva a un plugin di un client modificato
 # (Vencord, Equicord, THE CORD) dagli eventi di Flux o dalle API dei messaggi. Conta per cio' che esegue codice, apre
 # programmi, tocca file o finisce nell'HTML; una richiesta di rete fatta dal client non e' un SSRF.

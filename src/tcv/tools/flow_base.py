@@ -230,6 +230,36 @@ def _bound(bound: dict[str, Value], name: str) -> Value | None:
     return v
 
 
+def _riga_di_comando(fn: ast.AST) -> set[str]:
+    """I parametri che stanno al posto di sys.argv: `def main(argv=None)` con `argv = sys.argv[1:] if argv is None else
+    argv`, `argv or sys.argv[1:]`, `parser.parse_args(argv)`. Chi li riempie da' una riga di comando al programma: aprire
+    il file che chiede e' cio' che il programma fa, come quando la scrive l'utente."""
+    args = fn.args
+    vuoti = {a.arg for a, d in zip(reversed([*args.posonlyargs, *args.args]), reversed(args.defaults), strict=False)
+             if isinstance(d, ast.Constant) and d.value is None}
+
+    def parla(nodi: list[ast.AST], cosa: str) -> bool:
+        return any(_dotted(x) == cosa for n in nodi for x in ast.walk(n) if isinstance(x, (ast.Name, ast.Attribute)))
+
+    out = set()
+    for n in ast.walk(fn) if vuoti else ():
+        if isinstance(n, ast.IfExp):
+            nome, dove = n.test, [n.body, n.orelse]
+        elif isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or):
+            nome, dove = n.values[0], n.values[1:]
+        elif isinstance(n, ast.If):
+            nome, dove = n.test, [x for x in n.body if isinstance(x, ast.Assign)]
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.args \
+                and n.func.attr in ("parse_args", "parse_known_args", "parse_intermixed_args"):
+            out |= {v for v in vuoti if isinstance(n.args[0], ast.Name) and n.args[0].id == v}
+            continue
+        else:
+            continue
+        if parla(dove, "sys.argv"):
+            out |= {v for v in vuoti if parla([nome], v)}
+    return out
+
+
 def _dotted(node: ast.AST | None) -> str | None:
     if isinstance(node, ast.Name):
         return node.id

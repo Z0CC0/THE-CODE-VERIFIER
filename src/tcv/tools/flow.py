@@ -59,6 +59,7 @@ from tcv.tools.flow_base import (
     _key,
     _left_by_sub,
     _merge_env,
+    _riga_di_comando,
     _safe_with,
     _shape,
     _testo_html,
@@ -112,6 +113,7 @@ SEVERITY = {
     "html": {"web": Severity.MEDIUM},
     "regex": {"web": Severity.MEDIUM},
 }
+NON_DA_QUI = frozenset(k for k, v in SEVERITY.items() if "local" not in v)   # cio' che chi avvia il programma puo' gia' fare
 CWE = {"shell": "CWE-78", "code": "CWE-94", "deserialization": "CWE-502", "sql": "CWE-89",
        "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601", "html": "CWE-79", "template": "CWE-1336",
        "regex": "CWE-1333"}
@@ -671,6 +673,8 @@ class Walker(Controlli):
                                          self.an._constrained(default, self.mod) if isinstance(default, ast.Call) else None)
             if injected:
                 self._dipendenza(a, default, env)
+        for nome in _riga_di_comando(fn.node):
+            env[nome] = env[nome].cleaned(NON_DA_QUI)
         if [a.arg for a in args.args[:2]] == ["event", "context"]:   # AWS Lambda dietro un API Gateway
             env["event"].fields = {k: self.source("web", M_("richiesta web ({codice})", codice=f"event.{k}"), fn.node)
                                    for k in op.CHIAVI_EVENTO}

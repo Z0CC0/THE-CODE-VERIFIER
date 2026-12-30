@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tcv.lingua import M_
 from tcv.tools.flow_base import ONE_CHAR, _ancore
@@ -478,7 +478,10 @@ class LibrerieJS:
             return cb
         if method in ("filter", "find", "findLast", "slice", "sort", "reverse", "at", "toSorted", "toReversed",
                       "concat", "flat", "pop", "shift") and owner is not None:
-            return join([owner, *(a.plain() for a in r.args if method == "concat")])
+            out = join([owner, *(a.plain() for a in r.args if method == "concat")])
+            if method == "slice" and out.name == "process.argv":   # slice(2): i primi due non sono piu' node e il programma
+                return replace(out, name=None)
+            return out
         if method == "forEach":
             return Value()
         if method in ("reduce", "reduceRight"):

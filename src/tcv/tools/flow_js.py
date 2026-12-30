@@ -105,6 +105,7 @@ from tcv.tools.flow_js_operazioni import (
     MONGO,
     MONGO_PULITO,
     NOMI_COMUNI,
+    NON_DA_QUI,
     PAGE_FILE,
     PROTO_GUARD,
     REQ_ATTRS,
@@ -566,7 +567,10 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
         env: Env = {}
         self._this(fn, env)
         for i, p in enumerate(fn.params[:MAX_PARAMS]):
-            self.bind_param(p, join([_param_value(p, i), self._dichiarato(fn, i), self.seed(fn.fid, i)]), env)
+            v = join([_param_value(p, i), self._dichiarato(fn, i), self.seed(fn.fid, i)])
+            if p and p[0] == "def" and _riga_di_comando(p[3]):   # function main(argv = process.argv.slice(2)): vedi flow
+                v = v.cleaned(NON_DA_QUI)
+            self.bind_param(p, v, env)
         env["arguments"] = join(env.get(_param_name(p) or "", Value()) for p in fn.params)
         fine = self.block(fn.body, env, hoist=True)
         if fine is not None:
@@ -1732,6 +1736,11 @@ def _opat_keys(p: Node) -> list[str]:
     if not p or p[0] != "opat":
         return []
     return [prop[1] for prop in p[2] if prop and prop[0] != "rest" and isinstance(prop[1], str)]
+
+
+def _riga_di_comando(node: Node) -> bool:
+    """L'espressione legge process.argv."""
+    return isinstance(node, list) and (node[:1] == ["mem"] and _dotted(node) == "process.argv" or any(map(_riga_di_comando, node)))
 
 
 def _param_value(p: Node, i: int) -> Value:

@@ -51,7 +51,7 @@ def tipo_di(f: Finding) -> str | None:
         return "ambiente"
     if re.search(r"(?:-|\.)(?:sqli|sql-string)$", f.rule_id):   # il CWE di queste regole non e' sempre quello delle query
         return "sql"
-    tipi = {_PER_CWE.get(c) for c in f.cwe}
+    tipi = {_PER_CWE.get(c) for c in f.cwe if c != "CWE-94" or "CWE-1336" not in f.cwe}   # un modello e' anche «codice»
     return next(iter(tipi)) if len(tipi) == 1 else None
 
 

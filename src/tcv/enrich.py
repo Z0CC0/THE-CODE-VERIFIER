@@ -10,7 +10,7 @@ from collections import defaultdict
 from tcv.context import ProjectContext
 from tcv.lingua import M_
 
-from tcv.models import Category, Finding, Severity, Status
+from tcv.models import Category, Finding, Severity, Status, nomi_regola
 from tcv.letture import righe
 
 # `# tcv: ignore[B608] reason`, `// tcv: ignore[rule1, rule2] reason`, `tcv: ignore[*] reason`
@@ -79,9 +79,13 @@ def _rule_matches(token: str, f: Finding) -> bool:
     if token == "*":  # tcv: ignore[B105] carattere jolly delle regole, non una password
         return True
     t = token.lower()
-    rid = f.rule_id.lower()
-    if (rid == t or rid.endswith("." + t) or t in (c.lower() for c in f.cwe)
-            or t == f"{f.tool}:{rid}" or t == f.tool):
+    if t in (c.lower() for c in f.cwe) or t == f.tool:
+        return True
+    return any(_stesso_nome(t, f.tool, nome.lower()) for nome in nomi_regola(f.tool, f.rule_id))
+
+
+def _stesso_nome(t: str, tool: str, rid: str) -> bool:
+    if rid == t or rid.endswith("." + t) or t == f"{tool}:{rid}":
         return True
     a, b = _nome(t), _nome(rid)
     return a == b or any(a in gruppo and b in gruppo for gruppo in EQUIVALENTI)
@@ -181,8 +185,9 @@ def _regola_uguale(chiave: str, f: Finding) -> bool:
         return False
     if regola == "*":
         return bool(strumento)
-    r, rid = regola.lower(), f.rule_id.lower()
-    return rid == r or rid.endswith("." + r) or _nome(r) == _nome(rid)
+    r = regola.lower()
+    return any(rid == r or rid.endswith("." + r) or _nome(r) == _nome(rid)
+               for rid in map(str.lower, nomi_regola(f.tool, f.rule_id)))
 
 
 def applica_severita(findings: list[Finding], regole: dict[str, str]) -> int:
@@ -349,7 +354,10 @@ def _ripulisci_traduzioni(f: Finding, maschera) -> None:
 def _topic(f: Finding) -> str:
     if f.category is Category.DEPENDENCY:
         return f"dep:{(f.package or '').lower()}:{f.rule_id}"
-    return sorted(f.cwe)[0] if f.cwe else f"{f.tool}:{f.rule_id}"
+    # Fino alla 1.2.1 i modelli erano «codice» (CWE-94): il CWE piu' preciso non cambia l'impronta, cosi' la baseline e i
+    # verdetti di prima valgono ancora.
+    cwe = [c for c in f.cwe if c != "CWE-1336" or "CWE-94" not in f.cwe]
+    return sorted(cwe)[0] if cwe else f"{f.tool}:{f.rule_id}"
 
 
 def assign_fingerprints(findings: list[Finding], src: SourceCache) -> None:

@@ -1757,7 +1757,7 @@ def analyze(files: dict[str, dict], resolver: Resolver | None = None,
         out.append(Finding(
             tool="flow-js", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who],
             category=Category.SECURITY, message=testo, path=path,
-            line=line, cwe=[CWE[kind]], confidence="high" if len(paths) == 1 and not trace else "medium",
+            line=line, cwe=[CWE[kind], *(["CWE-94"] if kind == "template" else [])], confidence="high" if len(paths) == 1 and not trace else "medium",
             trace=[list(s) for s in steps]))
     return out, an
 

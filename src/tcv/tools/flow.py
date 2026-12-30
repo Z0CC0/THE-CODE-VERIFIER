@@ -1888,7 +1888,7 @@ def analyze(sources: dict[str, str], solo_qui=None) -> tuple[list[Finding], Anal
         # The message has no line numbers of its own: they are in the trace.
         f = Finding(
             tool="flow", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who], category=Category.SECURITY,
-            message=testo, path=path, line=line, cwe=[CWE[kind]],
+            message=testo, path=path, line=line, cwe=[CWE[kind], *(["CWE-94"] if kind == "template" else [])],
             confidence="high" if len(files) == 1 and not trace else "medium",
             trace=[list(s) for s in steps])
         if origin.who == "web" and solo_qui is not None and (motivo := solo_qui(origin.path)):

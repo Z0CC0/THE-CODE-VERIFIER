@@ -87,6 +87,18 @@ class Status(str, Enum):
 SEMPLIFICA = "semplifica"
 
 
+# Regole che hanno cambiato nome: (strumento, nome di oggi) -> nome di prima. Un commento, una soppressione o una gravita'
+# scritti col nome di prima valgono ancora. L'impronta del risultato non cambia (enrich._topic), quindi nemmeno la
+# baseline e i verdetti.
+NOMI_DI_PRIMA = {("flow", "external-to-template"): "external-to-code"}
+
+
+def nomi_regola(tool: str | None, rule_id: str) -> tuple[str, ...]:
+    """Il nome di una regola e, se c'e', quello che aveva prima."""
+    prima = NOMI_DI_PRIMA.get((tool or "", rule_id))
+    return (rule_id, prima) if prima else (rule_id,)
+
+
 @dataclass
 class Finding:
     tool: str

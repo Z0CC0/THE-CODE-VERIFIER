@@ -24,7 +24,53 @@ const db = new Pool();
 const BASE = path.resolve('dati');
 """
 
+# Una classe che tiene la cartella e controlla i percorsi, usata da chi crea il server dentro una funzione.
+ARCHIVIO = """
+        class Archivio {
+          constructor(cartella) { this.base = path.resolve(cartella); }
+          trova(nome) {
+            const p = path.resolve(this.base, nome);
+            const r = path.relative(this.base, p);
+            return r.startsWith('..') || path.isAbsolute(r) ? null : p;
+          }
+        }
+        """
+
 NON_BASTA = {
+    "archivio con una cartella della richiesta": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          srv.get('/x', (req, res) => {
+            const p = new Archivio(req.query.d).trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
+    "un archivio solo e' della richiesta": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          const archivio = new Archivio(cartella);
+          srv.get('/y', (req, res) => res.json(new Archivio(req.query.d)));
+          srv.get('/x', (req, res) => {
+            const p = archivio.trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
+    "archivi creati in un ciclo": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartelle) {
+          const srv = express();
+          for (const c of cartelle) {
+            const archivio = new Archivio(c);
+            srv.get('/x', (req, res) => fs.createReadStream(path.join(archivio.base, req.query.n)).pipe(res));  // QUI
+          }
+          return srv;
+        };
+        """),
     "relativo a meta' con riserva": ("path", """
         const fs = require('fs');
         const path = require('path');
@@ -2002,6 +2048,18 @@ ALTRI_FILE_NON_BASTA = {
 }
 
 BASTA = {
+    "archivio nato con il server": ("path", "resti dentro la cartella", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          const archivio = new Archivio(cartella);
+          srv.get('/x', (req, res) => {
+            const p = archivio.trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
     "relativo con riserva": ("path", "controllato", """
         const fs = require('fs');
         const path = require('path');

@@ -118,6 +118,8 @@ class ProvePython:
         self._valori: dict[tuple[str, str], Valore | None] = {}
         self._attributi: dict[tuple[str, str, bool], Valore] = {}
         self._percorse: dict[tuple[str, bool], bool] = {}
+        self._avviano: dict[str, bool] = {}   # le funzioni che creano il server, chiamate da chi avvia il programma
+        self._nati: dict[int, tuple[ast.Call, dict[str, Valore], Stato]] = {}   # `archivio = Archivio(cartella)`, li' dentro
         self._definite: dict[str, Stato] = {}
         self._in_corso: list[str] = []
         self._catena = 0  # quanti "chi chiama chi" si stanno seguendo
@@ -559,7 +561,7 @@ class ProvePython:
             self._parametri_di_rotta(c, fn, rotta, stato, proprio)
         else:
             valori, fatti = self._dai_chiamanti(c, fn)
-            stato.nomi.update({n: valori.get(n, IGNOTO) for n in fn.params if n != proprio})
+            stato.nomi.update({n: self._da_chi_avvia(c, fn, valori.get(n, IGNOTO)) for n in fn.params if n != proprio})
             stato.fatti.update(fatti)
         for x in (a.vararg, a.kwarg):
             if x is not None:
@@ -568,6 +570,27 @@ class ProvePython:
         for s in self._prima_della_rotta(c, fn, rotta):
             stato.fatti.update({k: (*stato.fatti.get(k, ()), *v) for k, v in s.items()})
         return stato
+
+    # Chi crea il server dentro una funzione (`def crea_app(cartella): app = Flask(...)`) lo fa quando il programma parte.
+    CREANO_IL_SERVER = re.compile(
+        r"flask\.(?:Flask|Blueprint)|fastapi\.(?:FastAPI|APIRouter)|starlette\.applications\.Starlette|aiohttp\.web\.Application|"
+        r"bottle\.Bottle|tornado\.web\.Application|sanic\.Sanic|quart\.Quart|(?:http\.server|socketserver)\.\w*Server")
+
+    def _da_chi_avvia(self, c: Cammino, fn: Function, v: Valore) -> Valore:
+        """Il parametro di una funzione che crea il server, se nessuno nel progetto la chiama: lo sceglie chi avvia il
+        programma, non chi manda la richiesta."""
+        return provato("programma") if v == IGNOTO and self._crea_il_server(c, fn) else v
+
+    def _crea_il_server(self, c: Cammino, fn: Function) -> bool:
+        if fn.qual not in self._avviano:
+            pezzi, trovata = list(ast.iter_child_nodes(fn.node)), False
+            while pezzi and not trovata:
+                n = pezzi.pop()
+                trovata = isinstance(n, ast.Call) and bool(self.CREANO_IL_SERVER.fullmatch(c.nome_pieno(n.func, Stato()) or ""))
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    pezzi += ast.iter_child_nodes(n)
+            self._avviano[fn.qual] = trovata and not self._cerca_citazioni(fn)
+        return self._avviano[fn.qual]
 
     def _e_dipendenza(self, fn: Function) -> bool:
         """Usata con Depends(...): i suoi parametri li riempie FastAPI dalla richiesta."""
@@ -767,9 +790,21 @@ class ProvePython:
         if moduli.famiglia(self, cls) is not None:
             return frozenset({Oggetto("modulo", (cls, id(e), False))})
         init = self.an.method(cls, "__init__")
+        if init is not None:
+            self._nato(c, init, e, stato)
         if init is not None and init.qual in c.cattura:
             c.cattura[init.qual].append((e, self._passati(c, init, e, stato), stato.copia()))
         return frozenset({Oggetto("istanza", cls)})
+
+    def _nato(self, c: Cammino, init: Function, e: ast.Call, stato: Stato) -> None:
+        """`archivio = Archivio(cartella)` nella funzione che crea il server, fuori da cicli e da altre funzioni: succede
+        una volta sola, prima di ogni richiesta, e le rotte scritte piu' sotto usano quell'oggetto."""
+        fn = c.funzione
+        if fn is None or fn.outer is not None or fn.qual not in self._in_corso or not self._crea_il_server(c, fn):
+            return
+        if any(e is x for n in ast.walk(fn.node) if isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.comprehension)) for x in ast.walk(n)):
+            return
+        self._nati[id(e)] = (e, self._passati(c, init, e, stato), stato.copia())
 
     def attributo_di(self, cls: str, nome: str) -> Valore:
         """`self.radice`: una costante della classe, o cio' che __init__ ci mette se nessun altro lo cambia."""
@@ -880,6 +915,9 @@ class ProvePython:
         radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
         prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
         for radice, mod in radici.values():
+            if radice is not None and radice.qual in self._in_corso and all(id(e) in self._nati for m, e in chiamate if m is mod):
+                prese += [self._nati[id(e)] for m, e in chiamate if m is mod]   # l'oggetto e' nato poco sopra
+                continue
             if radice is not None and (radice.qual in self._in_corso or radice.qual in self._ripetute):
                 return {}, {}
             prese += self._chiamate_da(radice, mod).get(fn.qual, [])

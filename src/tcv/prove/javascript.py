@@ -177,6 +177,9 @@ class ProveJavascript(ProvePython):
         return None
 
     # ------------------------------------------------------------- la domanda
+    CREANO_IL_SERVER = re.compile(r"(?:express|fastify|koa|hono)(?:\.(?:default|Router|Hono|fastify|express))*|@koa/router|"
+                                  r"https?2?\.create(?:Secure)?Server")
+
     def motivo(self, file: str, tipo: str, regione: Regione):
         self.zona = regione
         return super().motivo(file, tipo, regione)
@@ -324,6 +327,8 @@ class ProveJavascript(ProvePython):
 
     def costruisci(self, c: Cammino, cls: str, e: ast.Call, args: list[Valore], kw: dict, stato: Stato) -> Valore:
         init = self.an.method(cls, "__init__")
+        if init is not None:
+            self._nato(c, init, e, stato)
         if init is not None and init.qual in c.cattura:
             c.cattura[init.qual].append((e, self._passati(c, init, e, stato), stato.copia()))
         return frozenset({Oggetto("istanza", cls)})
@@ -375,7 +380,7 @@ class ProveJavascript(ProvePython):
             stato.fatti = {k: v for k, v in stato.fatti.items() if not any(_di_una_richiesta(p) for p in k)}
         valori, fatti = self._dai_chiamanti(c, fn)
         for n in params:
-            v = frozenset({noti[n]}) if n in noti else valori.get(n, IGNOTO)
+            v = frozenset({noti[n]}) if n in noti else self._da_chi_avvia(c, fn, valori.get(n, IGNOTO))
             stato.nomi[n] = c.nuovo() if v == IGNOTO else v
         if fn.node.args.vararg is not None:
             stato.nomi[fn.node.args.vararg.arg] = IGNOTO

@@ -3105,6 +3105,26 @@ BASTA = {
 }
 
 ALTRI_FILE_BASTA = {
+    "un altro programma accanto non conta": ("html", "", {
+        "app.js": """
+        const LIBRI = [{ id: 1, titolo: 'Pane' }, { id: 2, titolo: 'Meteo' }];
+        const testo = (v) => String(v).replace(/[&<>"']/g, '');
+        const voce = (b) => `<li><a href="/libri/${b.id}">${testo(b.titolo)}</a></li>`;
+        app.get('/x', (req, res) => {
+          const q = String(req.query.q ?? '');
+          const scelti = LIBRI.filter((b) => b.titolo.includes(q));
+          res.send(`<h1>${testo(q)}</h1><ul>${scelti.map(voce).join('')}</ul>`); // QUI
+        });
+        """,
+        "altro.js": """
+        const visti = [];
+        for (const coda of [a, b]) {
+          coda.on('uno', (x) => visti.push(x));
+          coda.on('due', (x) => visti.push(x));
+          coda.on('tre', (x) => visti.push(x));
+          coda.on('quattro', (x) => visti.push(x));
+        }
+        """}),
     "Express 4 tiene cio' che si scrive": ("sql", "", {
         "app.js": """
             app.get('/x', async (req, res) => {

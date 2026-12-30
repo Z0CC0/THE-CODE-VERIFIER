@@ -358,7 +358,7 @@ class Cambiamenti:
         ultimo = _ultimo(chiamata.func)
         if ultimo.startswith("@"):   # un pezzo di JavaScript che in Python non c'e': `a ?? COLONNE`
             return self._legge(i, chiamata, fondo, giro)
-        if ultimo in _CAMBIANO or self._lo_cambia_il_metodo(chiamata, ultimo, n):
+        if ultimo in _CAMBIANO or self._lo_cambia_il_metodo(i, chiamata, ultimo, n):
             return False
         funzioni = self._quali(i.modulo, chiamata.func, i, chiamata)
         if funzioni is None:
@@ -367,7 +367,7 @@ class Cambiamenti:
             return giro < MAX_GIRI and all(self._parametro(fn, chiamata, s, n, fondo, giro) for fn in funzioni)
         return ultimo not in _NUOVI or self._di_un_nuovo(i, chiamata, fondo, giro)
 
-    def _lo_cambia_il_metodo(self, chiamata: ast.Call, ultimo: str, n: ast.AST) -> bool:
+    def _lo_cambia_il_metodo(self, i: _Indice, chiamata: ast.Call, ultimo: str, n: ast.AST) -> bool:
         posto = next((k for k, x in enumerate(chiamata.args) if x is n), 0)
         if ultimo in ("reduce", "accumulate") and posto > 1:
             return True
@@ -377,7 +377,7 @@ class Cambiamenti:
             return True
         if ultimo in ("call", "apply"):   # `Object.prototype.hasOwnProperty.call(MAPPA, x)`, `push.apply(COLONNE, y)`
             vera = _ultimo(chiamata.func.value)
-            return vera in _AGGIUNGONO | _CAMBIANO | {"Reflect"} or bool(self._chiamate_cosi(vera))
+            return vera in _AGGIUNGONO | _CAMBIANO | {"Reflect"} or bool(self._chiamate_cosi(vera, i.modulo))
         return ultimo in _TENGONO or (ultimo in _AGGIUNGONO and _tipo_di_base(chiamata.func))
 
     def _del_progetto(self, mod: Module, f: ast.expr) -> Function | None:
@@ -394,21 +394,23 @@ class Cambiamenti:
             init = self.p.an.method(cls.qual, "__init__")
             return [init] if init is not None else None
         if pieno in self.p.an.functions:   # tutte quelle con quel nome: puo' essere scritta due volte
-            return self._chiamate_cosi(self.p.an.functions[pieno].node.name)
+            return self._chiamate_cosi(self.p.an.functions[pieno].node.name, mod)
         if not isinstance(f, (ast.Name, ast.Attribute)):
             return None
         if isinstance(f, ast.Name) and any(self.p.legami_di(x).get(f.id) for x in i.attorno(chiamata) if isinstance(x, _FUNZIONI)):
-            return self._chiamate_cosi(f.id) or None   # una variabile: una funzione qualunque
+            return self._chiamate_cosi(f.id, mod) or None   # una variabile: una funzione qualunque
         if testa in mod.imports and mod.imports[testa].split(".")[0] not in {m.split(".")[0] for m in self.p.an.modules}:
             return []
-        return self._chiamate_cosi(_ultimo(f)) if isinstance(f, ast.Attribute) else []
+        return self._chiamate_cosi(_ultimo(f), mod) if isinstance(f, ast.Attribute) else []
 
-    def _chiamate_cosi(self, nome: str) -> list[Function]:
+    def _chiamate_cosi(self, nome: str, mod: Module) -> list[Function]:
+        """Le funzioni con quel nome nei file che quel modulo vede: altrove lo stesso nome e' un'altra funzione."""
         if self._per_nome is None:
             self._per_nome = defaultdict(list)
             for fn in self.p.an.functions.values():
                 self._per_nome[fn.node.name].append(fn)
-        return self._per_nome.get(nome, [])
+        trovate = self._per_nome.get(nome, [])
+        return [fn for fn in trovate if fn.module.path in self.p.vicini(mod)] if trovate else []
 
     def _parametro(self, fn: Function, chiamata: ast.Call, s: ast.AST, n: ast.AST, fondo: int, giro: int) -> bool:
         """Cosa fa la funzione del parametro che riceve `n`."""

@@ -1,0 +1,254 @@
+"""Il controllo che c'e' ma non basta, visto da flow (Python): si segnala e si dice perche'; quello giusto, scritto nello
+stesso posto, non si segnala. Ogni coppia cambia solo il controllo."""
+
+import pytest
+
+from tcv.tools import flow
+
+TESTA = """
+import base64, hmac, html, io, json, os, pickle, re, shlex, sqlite3, subprocess, zipfile
+from pathlib import Path
+from urllib.parse import unquote, urlsplit, urlparse
+import requests, httpx
+from flask import Flask, abort, redirect, request, send_file
+from markupsafe import escape
+app = Flask(__name__)
+BASE = "/srv/dati"
+CARTELLA = Path("/srv/dati")
+SITI = {"sito.it", "www.sito.it"}
+CAMPI = {"nome": "nome", "data": "creato_il"}
+
+@app.route("/x")
+def x():
+    v = request.args.get("v", "")
+"""
+
+
+def _flow(corpo: str, testa: str = TESTA) -> list:
+    righe = "".join(f"    {r}\n" if r else "\n" for r in corpo.strip("\n").split("\n"))
+    trovati, an = flow.analyze({"app.py": testa + righe})
+    assert not an.unreadable, corpo
+    return trovati
+
+
+def _tipi(trovati) -> list[str]:
+    return sorted({f.rule_id.removeprefix("external-to-") for f in trovati})
+
+
+# nome -> (controllo debole, controllo giusto, il resto della funzione, tipo, un pezzo del perche')
+COPPIE = {
+    "prefisso senza separatore": (
+        "p = os.path.realpath(os.path.join(BASE, v))\nif not p.startswith(BASE):\n    abort(404)",
+        "p = os.path.realpath(os.path.join(BASE, v))\nif not p.startswith(BASE + os.sep):\n    abort(404)",
+        "return open(p).read()", "path", "la cartella accanto passa"),
+    "percorso non risolto": (
+        "p = os.path.join(BASE, v)\nif not p.startswith(BASE + '/'):\n    abort(404)",
+        "p = os.path.normpath(os.path.join(BASE, v))\nif not p.startswith(BASE + '/'):\n    abort(404)",
+        "return open(p).read()", "path", "prima di togliere i"),
+    "is_relative_to senza resolve": (
+        "p = CARTELLA / v\nif not p.is_relative_to(CARTELLA):\n    abort(404)",
+        "p = (CARTELLA / v).resolve()\nif not p.is_relative_to(CARTELLA):\n    abort(404)",
+        "return send_file(p)", "path", "prima di togliere i"),
+    "relative_to senza resolve": (
+        "p = CARTELLA / v\np.relative_to(CARTELLA)",
+        "p = (CARTELLA / v).resolve()\np.relative_to(CARTELLA)",
+        "return p.read_text()", "path", "prima di togliere i"),
+    "commonprefix": (
+        "p = os.path.realpath(os.path.join(BASE, v))\nif os.path.commonprefix([BASE, p]) != BASE:\n    abort(404)",
+        "p = os.path.realpath(os.path.join(BASE, v))\nif os.path.commonpath([BASE, p]) != BASE:\n    abort(404)",
+        "return open(p).read()", "path", "confronta le lettere"),
+    "tolti i punti": (
+        "p = v.replace('../', '')", "p = os.path.basename(v)",
+        "return open(os.path.join(BASE, p)).read()", "path", "toglie «../» una volta sola"),
+    "solo l'estensione": (
+        "p = v\nif not p.endswith('.pdf'):\n    abort(404)",
+        "p = v\nif not p.endswith('.pdf') or '/' in p or '\\\\' in p:\n    abort(404)",
+        "return open(os.path.join(BASE, p)).read()", "path", "come finisce il nome"),
+    "cartella madre": (
+        "p = (CARTELLA / v).resolve()\nif str(p.parent) in ('', '.'):\n    abort(404)",
+        "p = (CARTELLA / v).resolve()\nif p.parent != CARTELLA:\n    abort(404)",
+        "return send_file(p)", "path", ""),
+    "decodificato dopo": (
+        "if '/' in v or '..' in v:\n    abort(404)\np = unquote(v)",
+        "p = unquote(v)\nif '/' in p or '..' in p:\n    abort(404)",
+        "return open(os.path.join(BASE, p)).read()", "path", "ancora codificato"),
+    "fine del sito senza punto": (
+        "host = urlsplit(v).hostname or ''\nif not host.endswith('sito.it'):\n    abort(400)",
+        "host = urlsplit(v).hostname or ''\nif host != 'sito.it' and not host.endswith('.sito.it'):\n    abort(400)",
+        "return requests.get(v, timeout=5).text", "url", "punto davanti"),
+    "nome del sito cercato dentro": (
+        "if 'sito.it' not in v:\n    abort(400)",
+        "if urlparse(v).hostname not in SITI:\n    abort(400)",
+        "return requests.get(v, timeout=5).text", "url", "in un punto qualsiasi"),
+    "inizio dell'indirizzo": (
+        "if not v.startswith('https://sito.it'):\n    abort(400)",
+        "if not v.startswith('https://sito.it/'):\n    abort(400)",
+        "return redirect(v)", "redirect", "solo l'inizio dell'indirizzo"),
+    "solo il protocollo": (
+        "if urlsplit(v).scheme not in ('http', 'https'):\n    abort(400)\nif not v.startswith('https://'):\n    abort(400)",
+        "if urlsplit(v).scheme not in ('http', 'https') or urlsplit(v).netloc not in SITI:\n    abort(400)",
+        "return redirect(v)", "redirect", "non a quale sito porta"),
+    "una barra sola": (
+        "if not v.startswith('/'):\n    v = '/'",
+        "if not v.startswith('/') or v.startswith('//') or v.startswith('/\\\\'):\n    v = '/'",
+        "return redirect(v)", "redirect", "//altro.com"),
+    "siti vietati": (
+        "if urlsplit(v).hostname in ('localhost', '127.0.0.1'):\n    abort(400)",
+        "if urlsplit(v).hostname not in ('sito.it', 'cdn.sito.it'):\n    abort(400)",
+        "return requests.get(v, timeout=5).text", "url", "in altri modi"),
+    "espressione senza la fine": (
+        "if not re.match(r'[a-z0-9_]+', v):\n    abort(400)", "if not re.fullmatch(r'[a-z0-9_]+', v):\n    abort(400)",
+        "return subprocess.run('mostra ' + v, shell=True).stdout", "shell", "non copre tutto il testo"),
+    "espressione su piu' righe": (
+        "if not re.search(r'^\\w+$', v, re.MULTILINE):\n    abort(400)", "if not re.search(r'^\\w+$', v):\n    abort(400)",
+        "return subprocess.run('mostra ' + v, shell=True).stdout", "shell", "una riga giusta"),
+    "espressione larga": (
+        "if not re.fullmatch(r'[^\\n]{1,40}', v):\n    abort(400)", "if not re.fullmatch(r'[\\w.-]{1,40}', v):\n    abort(400)",
+        "return subprocess.run('mostra ' + v, shell=True).stdout", "shell", "lascia passare"),
+    "punto libero": (
+        "if not re.match(r'https://sito.it/', v):\n    abort(400)", "if not re.match(r'https://sito\\.it/', v):\n    abort(400)",
+        "return requests.get(v, timeout=5).text", "url", "qualunque carattere"),
+    "elenco di testi vietati": (
+        "if any(p in v for p in (';', '|', '&&')):\n    abort(400)", "if v not in CAMPI:\n    abort(400)",
+        "return subprocess.run('mostra ' + v, shell=True).stdout", "shell", "lascia passare tutti gli altri"),
+    "controllo dopo l'uso": (
+        "dati = open(os.path.join(BASE, v)).read()\nif '/' in v:\n    abort(404)",
+        "if '/' in v:\n    abort(404)\ndati = open(os.path.join(BASE, v)).read()",
+        "return dati", "path", "arriva dopo"),
+    "controllo in un ramo solo": (
+        "if request.args.get('interno'):\n    if '/' in v:\n        abort(404)", "if '/' in v:\n    abort(404)",
+        "return open(os.path.join(BASE, v)).read()", "path", ""),
+    "protezione dell'HTML in un comando": (
+        "p = html.escape(v)", "p = shlex.quote(v)",
+        "return subprocess.run('mostra ' + p, shell=True).stdout", "shell", "protegge una pagina HTML"),
+    "virgolette attorno a quote": (
+        "p = '\"' + shlex.quote(v) + '\"'", "p = shlex.quote(v)",
+        "return subprocess.run('mostra ' + p, shell=True).stdout", "shell", "fra altre virgolette"),
+    "HTML dentro uno script": (
+        "p = '<script>var a = \"' + html.escape(v) + '\"</script>'", "p = '<p>' + html.escape(v) + '</p>'",
+        "return p", "html", "dentro uno script"),
+    "HTML in un collegamento": (
+        "p = f'<a href=\"{escape(v)}\">vai</a>'", "p = f'<a href=\"/cerca?q={escape(v)}\">vai</a>'",
+        "return p", "html", "javascript:"),
+    "HTML in onclick": (
+        "p = f'<b onclick=\"apri(1, {escape(v)})\">vai</b>'", "p = f'<b data-v=\"{escape(v)}\">vai</b>'",
+        "return p", "html", "onclick"),
+    "JSON in uno script": (
+        "p = '<script>var a = ' + json.dumps(v) + '</script>'",
+        "p = '<script>var a = ' + json.dumps(v).replace('<', '\\\\u003c') + '</script>'",
+        "return p", "html", "</script>"),
+    "virgolette raddoppiate senza virgolette": (
+        "q = \"SELECT * FROM t WHERE id = \" + v.replace(\"'\", \"''\")", "q = \"SELECT * FROM t WHERE id = '\" + v.replace(\"'\", \"''\") + \"'\"",
+        "return str(sqlite3.connect('d').execute(q).fetchall())", "sql", "non sta fra virgolette"),
+    "eval senza builtins": (
+        "r = eval(v, {'__builtins__': {}})", "r = eval(str(float(v)), {'__builtins__': {}})",
+        "return str(r)", "code", "__builtins__"),
+    "espressione cercata, lunghezza": (
+        "if len(v) > 40:\n    abort(400)\np = v", "p = re.escape(v)",
+        "return str(re.search(p, 'testo') is not None)", "regex", "sei caratteri"),
+}
+
+
+@pytest.mark.parametrize("nome", COPPIE)
+def test_debole_si_segnala_e_dice_perche(nome):
+    debole, _, resto, tipo, perche = COPPIE[nome]
+    trovati = [f for f in _flow(f"{debole}\n{resto}") if f.rule_id == f"external-to-{tipo}"]
+    assert trovati, nome
+    assert perche in str(trovati[0].message), str(trovati[0].message)
+
+
+@pytest.mark.parametrize("nome", COPPIE)
+def test_giusto_non_si_segnala(nome):
+    _, giusto, resto, tipo, _ = COPPIE[nome]
+    assert tipo not in _tipi(_flow(f"{giusto}\n{resto}")), nome
+
+
+# ------------------------------------------------------------------ funzioni che controllano, scritte nel progetto
+CONTROLLA = TESTA.replace("@app.route", """def sicuro(p):
+    {corpo}
+
+@app.route""")
+
+
+@pytest.mark.parametrize(("corpo", "uso", "trova"), [
+    ("return p.startswith('/srv')", "if not sicuro(v):\n    abort(404)", True),               # non basta
+    ("return '/' not in p", "if not sicuro(v):\n    abort(404)", False),
+    ("return '/' not in p", "sicuro(v)", True),                                                # nessuno guarda la risposta
+    ("if '/' in p:\n        abort(404)", "sicuro(v)", False),                                    # si ferma da sola
+])
+def test_funzione_di_controllo_letta_non_creduta(corpo, uso, trova):
+    trovati = _flow(f"{uso}\nreturn open(os.path.join(BASE, v)).read()", CONTROLLA.replace("{corpo}", corpo))
+    assert ("path" in _tipi(trovati)) == trova
+    if trova and uso == "sicuro(v)":
+        assert "nessuno guarda la risposta" in str(trovati[0].message)
+
+
+# ------------------------------------------------------------------ cio' che somiglia e non e' un pericolo
+@pytest.mark.parametrize("corpo", [
+    # un file in memoria non e' un percorso
+    "dati = requests.get('https://sito.it/a.zip', timeout=5).content\nwith zipfile.ZipFile(io.BytesIO(dati)) as z:\n    return str(z.namelist())",
+    # rename di una tabella, non di un file
+    "tabella = requests.get('https://sito.it/a', timeout=5).json()\nreturn str(tabella.rename({'a': 'b'}))",
+    # la chiave di un dizionario scritto nel codice
+    "colonna = CAMPI.get(v)\nif colonna is None:\n    abort(400)\nreturn open(os.path.join(BASE, v)).read()",
+    # segni scritti con chr()
+    "if any(c in v for c in ('/', chr(92), ':')):\n    abort(400)\nreturn open(os.path.join(BASE, v)).read()",
+    # una lista di argomenti senza shell
+    "return subprocess.run(['mostra', v], capture_output=True).stdout",
+    # il testo dentro cui si cerca non e' il modello
+    "return str(re.search(r'^a+b$', v) is not None)",
+    # un modello che sta nel codice
+    "from flask import render_template_string\nreturn render_template_string('<p>{{ v }}</p>', v=v)",
+])
+def test_casi_simili_che_non_scattano(corpo):
+    assert _tipi(_flow(corpo)) == []
+
+
+def test_un_testo_messo_in_sys_path_non_sporca_tutto_il_modulo_sys():
+    codice = {"a.py": "import sys, argparse\ndef avvia():\n    a = argparse.ArgumentParser().parse_args()\n    sys.path.insert(0, a.cartella)\n",
+              "b.py": "import sys, subprocess\ndef b():\n    subprocess.run(sys.executable + ' -V', shell=True)\n"}
+    assert flow.analyze(codice)[0] == []
+
+
+# ------------------------------------------------------------------ pozzi e porte d'ingresso nuove
+@pytest.mark.parametrize(("corpo", "tipo", "cwe"), [
+    ("from flask import render_template_string\nreturn render_template_string('<p>' + v + '</p>')", "template", "CWE-1336"),
+    ("from jinja2 import Environment\nreturn Environment().from_string(v).render()", "template", "CWE-1336"),
+    ("return str([r for r in ('a', 'b') if re.search(v, r)])", "regex", "CWE-1333"),
+    ("s = requests.Session()\nreturn s.get(v, timeout=5).text", "url", "CWE-918"),
+    ("return httpx.stream('GET', v)", "url", "CWE-918"),
+    ("return str(pickle.Unpickler(io.BytesIO(base64.b64decode(v))).load())", "deserialization", "CWE-502"),
+    ("with zipfile.ZipFile(os.path.join(BASE, v)) as z:\n    return str(z.namelist())", "path", "CWE-22"),
+    ("Path(BASE, 'a').rename(CARTELLA / v)\nreturn 'ok'", "path", "CWE-22"),
+    ("return '', 302, {'Location': v}", "redirect", "CWE-601"),
+])
+def test_operazioni_nuove(corpo, tipo, cwe):
+    trovati = [f for f in _flow(corpo) if f.rule_id == f"external-to-{tipo}"]
+    assert trovati and trovati[0].cwe[0] == cwe
+
+
+@pytest.mark.parametrize("codice", [
+    # aiohttp: la funzione si registra a mano
+    "from aiohttp import web\nasync def leggi(request):\n    return web.Response(text=open('/srv/' + request.query['f']).read())\n"
+    "def crea():\n    app = web.Application()\n    app.router.add_get('/f', leggi)\n    return app\n",
+    # Tornado
+    "import tornado.web\nclass F(tornado.web.RequestHandler):\n    def get(self):\n        self.write(open('/srv/' + self.get_query_argument('f')).read())\n",
+    # http.server
+    "from http.server import BaseHTTPRequestHandler\nclass F(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.wfile.write(open('/srv' + self.path, 'rb').read())\n",
+    # AWS Lambda
+    "def handler(event, context):\n    return open('/srv/' + event['queryStringParameters']['f']).read()\n",
+    # FastAPI: il valore arriva da Depends
+    "from fastapi import Depends, FastAPI\napp = FastAPI()\ndef nome(f: str):\n    return f\n@app.get('/f')\ndef leggi(f: str = Depends(nome)):\n    return open('/srv/' + f).read()\n",
+])
+def test_porte_d_ingresso_nuove(codice):
+    assert _tipi(flow.analyze({"app.py": codice})[0]) == ["path"]
+
+
+def test_server_di_python_solo_su_questo_computer(tmp_path):
+    from tcv.tools.ascolto import Ascolti
+    codice = ("from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nclass F(BaseHTTPRequestHandler):\n    pass\n"
+              "ThreadingHTTPServer(({host}, 8000), F).serve_forever()\n")
+    qui = Ascolti(tmp_path, ["s.py"], {"s.py": codice.format(host="'127.0.0.1'")})
+    assert [a.dove for a in qui.servito_solo_qui("s.py") or []] == ["s.py:4"]
+    for fuori in ("''", "'0.0.0.0'", "HOST"):
+        assert Ascolti(tmp_path, ["s.py"], {"s.py": codice.format(host=fuori)}).servito_solo_qui("s.py") is None

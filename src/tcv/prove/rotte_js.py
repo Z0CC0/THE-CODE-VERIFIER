@@ -28,7 +28,7 @@ from tcv.prove.dominio import (
     unisci_stati,
 )
 from tcv.prove.libreria_js import PARTI, RICHIESTA
-from tcv.tools.flow import Function, Module, _dotted
+from tcv.tools.flow_base import Function, Module, _dotted
 from tcv.tools.flow_js import ROUTE_METHODS, SERVER_CALLS
 
 if TYPE_CHECKING:

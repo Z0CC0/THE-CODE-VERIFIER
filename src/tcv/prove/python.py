@@ -35,16 +35,8 @@ from tcv.prove.dominio import (
     unione,
     unisci_stati,
 )
-from tcv.tools.flow import (
-    Analysis,
-    Class,
-    Function,
-    Module,
-    _decorated,
-    _dotted,
-    _importati,
-    _modulo,
-)
+from tcv.tools.flow import Analysis, _importati, _modulo
+from tcv.tools.flow_base import Class, Function, Module, _decorated, _dotted
 
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 

@@ -38,7 +38,8 @@ from tcv.prove.dominio import (
     testo_scritto,
     unione,
 )
-from tcv.tools.flow import EXITS, NON_TORNANO, _dotted, _left_by_sub
+from tcv.tools.flow import EXITS, NON_TORNANO
+from tcv.tools.flow_base import _dotted, _left_by_sub
 
 if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino

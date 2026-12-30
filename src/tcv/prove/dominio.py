@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from itertools import product
 
 from tcv.lingua import M_, Testo, unisci
-from tcv.tools.flow import EXTRA_CHARS, anchored_chars
+from tcv.tools.flow_base import EXTRA_CHARS, anchored_chars, contesto_html
 
 # "cartella": svuotare, elencare o creare cartelle, dove anche un nome come ".." fa danno.
 # "argomento": un pezzo di comando che la shell legge dopo altri. "external": un indirizzo aperto con il programma di sistema, dove conta il protocollo;
@@ -688,34 +688,8 @@ def _external_sito(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 
 # --- pagine
-_BLOCCHI = re.compile(r"<!--.*?-->|<(script|style|textarea|title|template|iframe)\b.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
 _ATTR_PERICOLOSI = re.compile(r"^(?:on.*|href|src|srcset|srcdoc|action|formaction|style|data|xlink:href|background|"
                               r"poster|content|ping|manifest)$", re.IGNORECASE)
-
-
-def contesto_html(prima: str) -> tuple[str, str, str]:
-    """Dove finisce un pezzo messo dopo `prima`: ("testo", "", ""), ("attributo", nome, valore fin li') solo se tra
-    virgolette, ("altro", "", "") dentro <script>, un commento, un tag o un attributo senza virgolette."""
-    resto = _BLOCCHI.sub("", prima)
-    if re.search(r"<(?:script|style|textarea|title|template|iframe)\b|<!--", resto, re.IGNORECASE):
-        return "altro", "", ""
-    i = resto.rfind("<")
-    while i >= 0 and not re.match(r"</?[A-Za-z!]", resto[i:]) and i + 1 < len(resto):
-        i = resto.rfind("<", 0, i)
-    if i < 0:
-        return "testo", "", ""
-    tag, nome, aperta, inizio = resto[i:], "", "", 0
-    for j, c in enumerate(tag):
-        if aperta:
-            aperta = "" if c == aperta else aperta
-        elif c in "\"'":
-            m = re.search(r"([\w:@.-]+)\s*=\s*$", tag[:j])
-            if not m:
-                return "altro", "", ""
-            aperta, nome, inizio = c, m.group(1), j + 1
-        elif c == ">":
-            return ("testo", "", "") if "<" not in tag[j + 1:] else ("altro", "", "")
-    return ("attributo", nome, tag[inizio:]) if aperta else ("altro", "", "")
 
 
 def _html(a: Pezzi) -> tuple[Motivo, ...] | None:

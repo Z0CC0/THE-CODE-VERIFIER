@@ -25,14 +25,13 @@ from tcv.tools.flow import (
     SHELL_ALWAYS,
     SHELL_MAYBE,
     SQL_CALLS,
-    SQL_TEXT,
     SQLA_TEXT,
-    Module,
-    _dotted,
     _html_type,
     _runs_shell,
     _safe_loader,
 )
+from tcv.tools.flow_base import SQL_TEXT, Module, _dotted
+from tcv.tools.flow_operazioni import MODELLI
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython, Regione
@@ -348,6 +347,8 @@ def _redirect(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 def _modello(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     """Un modello Jinja scritto nel codice: i dati passano come variabili, e Flask li protegge."""
+    if nome in MODELLI and nome != "flask.render_template_string" or metodo == "from_string":
+        return Operazione(e, _primo(e, "source", "text", "template_string"), "modello")
     if nome != "flask.render_template_string":
         return None
     return Operazione(e, _primo(e, "source"), "modello", Motivo(DAL_MODELLO, "", 0),
@@ -371,7 +372,7 @@ def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    if nome in CODE or metodo == "from_string":
+    if nome in CODE or nome in MODELLI or metodo == "from_string":
         return Operazione(e, _primo(e), "code")
     if nome in DESERIALIZE or (nome == "yaml.load" and not _safe_loader(e)):
         return Operazione(e, _primo(e), "deserialization")

@@ -40,7 +40,7 @@ from tcv.prove.dominio import (
     unione,
     unisci_stati,
 )
-from tcv.tools.flow import Function, Module, _dotted
+from tcv.tools.flow_base import Function, Module, _dotted
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython

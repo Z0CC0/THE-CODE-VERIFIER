@@ -9,7 +9,7 @@ from tcv.lingua import M_
 from tcv.prove.dominio import Motivo
 from tcv.prove.operazioni import INTERPRETI, Operazione
 from tcv.prove.traduci_js import ANONIMA
-from tcv.tools.flow import _dotted
+from tcv.tools.flow_base import _dotted
 from tcv.tools.flow_js import (
     CODE_CALLS,
     FS_METHODS,

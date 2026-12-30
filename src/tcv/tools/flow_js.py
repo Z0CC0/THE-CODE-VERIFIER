@@ -31,11 +31,18 @@ from typing import Any
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.lingua import M_, N_, tr
 from tcv.models import Category, Finding, Severity, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.tools.flow import SQL_TEXT, Param, Source, _cut, anchored_chars, merge_envs
-from tcv.lingua import M_, N_, tr
+from tcv.tools.flow_base import (
+    SQL_TEXT,
+    Param,
+    Source,
+    _cut,
+    anchored_chars,
+    merge_envs,
+)
 
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
 JS_EXT = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")

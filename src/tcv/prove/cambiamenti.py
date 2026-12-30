@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from tcv.tools.flow import Function, Module, _dotted
+from tcv.tools.flow_base import Function, Module, _dotted
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython

@@ -19,7 +19,8 @@ from tcv.prove.dominio import IGNOTO, Oggetto, Prova, Stato, Valore, scritto
 from tcv.prove.python import ProvePython, Regione, _usi
 from tcv.prove.rotte_js import Rotte, ruolo_dal_nome
 from tcv.prove.traduci_js import ANONIMA, NonTradotto, Tradotto, scritto_come, traduci
-from tcv.tools.flow import Analysis, Function, Module, _dotted
+from tcv.tools.flow import Analysis
+from tcv.tools.flow_base import Function, Module, _dotted
 from tcv.tools.flow_js import Resolver, lib_name
 
 _FUORI = "!"        # "/src/x·js!.nome": cio' che il file offre con quel nome

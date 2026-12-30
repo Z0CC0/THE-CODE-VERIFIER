@@ -31,7 +31,7 @@ from dataclasses import replace
 from datetime import datetime
 from email.message import Message
 from http.client import HTTPResponse
-from importlib.machinery import SourceFileLoader
+from importlib.machinery import FileFinder, SourceFileLoader
 from logging import Handler, Logger
 from pathlib import Path, PurePosixPath
 from queue import Queue
@@ -105,14 +105,15 @@ from tcv.tools.flow_testi import sostituito
 MAX_ROUNDS = 12
 # Nomi di metodi che hanno anche gli oggetti di Python e delle librerie: da soli non dicono di che classe si parla
 NOMI_COMUNI = {n for tipo in (
-    dict, list, str, set, bytes, tuple, int, io.StringIO, io.BufferedReader, Path, SourceFileLoader, Logger, Handler, Thread, Popen,
-    ArgumentParser, ConfigParser, ZipFile, TarFile, Connection, Cursor, datetime, re.Pattern, re.Match, Queue, HTTPResponse, Message,
-    Executor, Future, socket) for n in dir(tipo)} | {
+    dict, list, str, set, bytes, tuple, int, io.StringIO, io.BufferedReader, Path, FileFinder, SourceFileLoader, Logger, Handler,
+    Thread, Popen, ArgumentParser, ConfigParser, ZipFile, TarFile, Connection, Cursor, datetime, re.Pattern, re.Match, Queue,
+    HTTPResponse, Message, Executor, Future, socket) for n in dir(tipo)} | {
     "execute", "executemany", "fetch", "fetchone", "fetchall", "commit", "rollback", "cursor", "connect", "send", "receive", "run",
     "start", "stop", "call", "post", "put", "patch", "delete", "head", "options", "request", "save", "load", "dump", "loads",
     "dumps", "search", "match", "compile", "render", "parse", "query", "filter", "all", "first", "create", "submit", "log", "info",
     "debug", "warning", "error", "exception", "emit", "publish", "notify", "handle", "process", "add_argument", "result", "wait",
-    "set", "reset", "check", "validate", "build", "apply", "register", "invoke", "print", "show", "open_file", "download", "upload"}
+    "set", "reset", "check", "validate", "build", "apply", "register", "invoke", "print", "show", "open_file", "download", "upload",
+    "find_loader", "find_module", "load_module"}   # gli ultimi: nelle versioni di Python prima della 3.12
 # Chi collega un indirizzo a una funzione senza un decoratore: aiohttp, Flask, Starlette, Django
 REGISTRANO = {"add_get", "add_post", "add_put", "add_patch", "add_delete", "add_route", "add_url_rule", "add_api_route",
               "add_api_websocket_route", "Route", "Rule", "path", "re_path", "get", "post", "put", "patch", "delete"}
@@ -1534,7 +1535,9 @@ class Walker(Controlli):
             cls = bases[0] if bases else None
             owner = Value(cls=self.fn.cls)
         fn = self.an.method(cls, method)
-        if not fn and not cls and self.resolve(func, {}) in (None, _dotted(func), f"{self.mod.name}.{_dotted(func)}"):
+        nome = _dotted(func) or ""
+        if not fn and not cls and nome.split(".")[0] not in self.mod.imports \
+                and self.resolve(func, {}) in (None, nome, f"{self.mod.name}.{nome}"):
             fn = self.an.metodo_unico(method, self.mod)
             if fn and (len(args) > len(fn.params) - 1 or _decorated(fn.node, "property") or not any(a.labels for a in (*args, *kwargs.values()))):
                 return None

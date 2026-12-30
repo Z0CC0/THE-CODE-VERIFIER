@@ -283,12 +283,19 @@ def test_il_contenuto_di_un_file_non_e_il_suo_nome():
     assert _tipi(flow.analyze({"app.py": codice.format("p.name")})[0]) == ["shell"]
 
 
-@pytest.mark.parametrize(("metodo", "trova"), [("lancia_comando", True), ("exec_module", False), ("emit", False)])
+@pytest.mark.parametrize(("metodo", "trova"), [("lancia_comando", True), ("exec_module", False), ("emit", False), ("find_module", False)])
 def test_un_metodo_col_nome_di_quelli_di_python_non_si_indovina(metodo, trova):
     """`x.lancia_comando(v)` puo' essere solo l'unico metodo del progetto con quel nome; `x.exec_module(v)` no."""
     altro = f"import os\nclass Cosa:\n    def {metodo}(self, t):\n        os.system('git tag ' + t)\n"
     trovati = flow.analyze({"app.py": TESTA + f"    app.config['X'].{metodo}(v)\n", "cosa.py": altro})[0]
     assert _tipi(trovati) == (["shell"] if trova else [])
+
+
+@pytest.mark.parametrize("riga", ["os.system('git tag ' + v)", "urllib.request.urlopen(v)", "requests.get(v)"])
+def test_una_funzione_di_libreria_non_e_il_metodo_del_progetto_con_lo_stesso_nome(riga):
+    altro = "class Terminale:\n    def system(self, t):\n        return 1\n\n    def urlopen(self, t):\n        return 1\n"
+    trovati = flow.analyze({"app.py": "import urllib.request\n" + TESTA + f"    {riga}\n", "cosa.py": altro})[0]
+    assert len(trovati) == 1
 
 
 @pytest.mark.parametrize(("righe", "trova"), [

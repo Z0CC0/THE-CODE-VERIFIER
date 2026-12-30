@@ -1,30 +1,29 @@
-# Workflow riutilizzabile di THE CODE VERIFIER. Un progetto lo chiama cosi' (scritto da `tcv ci installa --riutilizzabile`):
+# THE CODE VERIFIER's reusable workflow. A project calls it like this (written by `tcv ci installa --riutilizzabile`):
 #
 #   jobs:
 #     tcv:
-#       uses: Z0CC0/THE-CODE-VERIFIER/.github/workflows/tcv-riutilizzabile.yml@<sha> # v<versione>
+#       uses: Z0CC0/THE-CODE-VERIFIER/.github/workflows/tcv-riutilizzabile.yml@<sha> # v<version>
 #       permissions: {contents: read, pull-requests: write, security-events: write}
 #       with:
 #         fail-on: critical
 #
-# Il vantaggio rispetto all'azione: i passi (checkout, analisi, commento, scheda Security) stanno qui, e per
-# aggiornarli in tutti i progetti basta cambiare lo SHA. Il repository di TCV e' privato: lo possono chiamare
-# solo i repository privati dello stesso proprietario.
-name: THE CODE VERIFIER (riutilizzabile)
+# The advantage over the action: the steps (checkout, analysis, comment, Security tab) are here, and to
+# update them in all the projects it is enough to change the SHA. Any repository can call it.
+name: THE CODE VERIFIER (reusable)
 
 on:
   workflow_call:
     inputs:
       fail-on:
-        description: "Gravita' di sicurezza che fa fallire il job (critical, high, medium, low). Vuoto = mai"
+        description: "Security severity that makes the job fail (critical, high, medium, low). Empty = never"
         type: string
         default: ""
       runner:
-        description: 'Dove gira, in JSON: "ubuntu-latest" (minuti di GitHub) o ["self-hosted", "windows"] (un PC registrato come runner)'
+        description: 'Where it runs, in JSON: "ubuntu-latest" (GitHub minutes) or ["self-hosted", "windows"] (a PC registered as a runner)'
         type: string
         default: '"ubuntu-latest"'
       path:
-        description: Cartella da analizzare
+        description: Folder to analyze
         type: string
         default: "."
 
@@ -37,15 +36,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write     # il commento con il riepilogo
-      security-events: write   # la scheda Security, dove c'e'
+      pull-requests: write     # the comment with the summary
+      security-events: write   # the Security tab, where there is one
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
-      # la stessa versione di questo file: il tag lo aggiorna scripts/bump_version.py a ogni versione
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.2.1 # tcv: ignore[unpinned-action] stesso repository, tag della stessa versione di questo file
+      # the same version as this file: scripts/bump_version.py updates the tag at every version
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.2.1 # tcv: ignore[unpinned-action] same repository, tag of the same version as this file
         with:
           path: ${{ inputs.path }}
           fail-on: ${{ inputs.fail-on }}

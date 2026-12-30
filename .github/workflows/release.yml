@@ -5,7 +5,7 @@ name: Release
 # passed on main, so a failing build is never released. The tag vX.Y.Z must be
 # pushed with git together with the commit.
 on:
-  # tcv: ignore[dangerous-triggers] il job gira solo dopo una CI riuscita su un push di questo repository (vedi if)
+  # tcv: ignore[dangerous-triggers] the job runs only after a successful CI on a push to this repository (see if)
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -21,8 +21,8 @@ concurrency:
 
 jobs:
   release:
-    # Solo dopo una CI riuscita su un push in questo repository: un workflow_run puo' partire anche dalla pull
-    # request di un fork con un ramo chiamato main, e il suo codice non deve girare con il permesso di scrivere.
+    # Only after a successful CI on a push to this repository: a workflow_run can also start from the pull
+    # request of a fork with a branch called main, and its code must not run with write permission.
     if: >-
       github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.event == 'push'
@@ -30,10 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # tcv: ignore[workflow-run-target-code-checkout] la condizione del job ammette solo i push di questo repository
+      # tcv: ignore[workflow-run-target-code-checkout] the job's condition only admits pushes to this repository
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Create or update releases

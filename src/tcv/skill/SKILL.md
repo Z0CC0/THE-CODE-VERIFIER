@@ -1,150 +1,152 @@
 ---
 name: the-code-verifier
-description: THE CODE VERIFIER (tcv), l'analizzatore di codice dell'utente. Usala quando l'utente chiede di verificare, controllare o analizzare il codice di un progetto (sicurezza, vulnerabilita', segreti, dipendenze, probabili difetti), di correggere cio' che trova, di rivedere i risultati, di controllare tutti i suoi progetti con il cruscotto, di controllare il sistema dei comandi di un programma, o quando nomina THE CODE VERIFIER, TCV o "il verifier".
+description: THE CODE VERIFIER (tcv), the user's code analyzer. Use it when the user asks, in any language, to verify, check or analyze a project's code (security, vulnerabilities, secrets, dependencies, probable defects), to fix what it finds, to review the findings, to check all their projects with the dashboard, to check a program's command system, or when they mention THE CODE VERIFIER, TCV or "il verifier".
 ---
 
 # THE CODE VERIFIER
 
-THE CODE VERIFIER (TCV) lancia molti strumenti di analisi (Opengrep, bandit, gitleaks, trivy, mypy...), toglie il
-rumore con il contesto del progetto e da' due punteggi: sicurezza e probabili difetti. Lo stato di ogni progetto sta
-nei suoi file (`tcv-report/`, `.tcv-reviews.json`, `.tcv.toml`); si comanda da terminale.
+THE CODE VERIFIER (TCV) runs many analysis tools (Opengrep, bandit, gitleaks, trivy, mypy...), removes the
+noise with the project's context and gives two scores: security and probable defects. The state of each project is
+in its files (`tcv-report/`, `.tcv-reviews.json`, `.tcv.toml`); it is driven from the terminal.
 
-## Dove sta
+Always answer in the user's language, whatever language this page and the output of `tcv` are in.
 
-- Cartella di TCV su questo computer: `{RADICE}`
-- Comando: {COMANDO}
-- Se quel comando non funziona piu': prova `tcv` (installato con pip), poi le cartelle `Desktop\THE-CODE-VERIFIER` e
-  `source\repos\THE-CODE-VERIFIER` del profilo utente. Se non c'e', proponi (chiedendo prima) di scaricarlo:
-  `git clone https://github.com/Z0CC0/THE-CODE-VERIFIER` sul Desktop (repository privato: serve git o `gh`
-  autenticati), poi `tcv.cmd claude installa` dalla cartella scaricata per aggiornare questo file.
-- Serve Python 3.11 o superiore; il nucleo non ha dipendenze. Il manuale completo dei comandi:
-  `{MANUALE}` (leggilo quando serve un comando non elencato qui).
+## Where it is
 
-Qui sotto `tcv` sta per il comando sopra. `<progetto>` e' la cartella del progetto da verificare (assoluta).
+- TCV's folder on this computer: `{RADICE}`
+- Command: {COMANDO}
+- If that command no longer works: try `tcv` (installed with pip), then the folders `Desktop\THE-CODE-VERIFIER` and
+  `source\repos\THE-CODE-VERIFIER` of the user profile. If it is not there, suggest (asking first) downloading it:
+  `git clone https://github.com/Z0CC0/THE-CODE-VERIFIER` onto the Desktop (public repository: it can be cloned
+  without signing in), then `tcv.cmd claude installa` from the downloaded folder to update this file.
+- It needs Python 3.11 or later; the core has no dependencies. The full manual of the commands:
+  `{MANUALE}` (read it when you need a command not listed here).
 
-## Le azioni
+Below, `tcv` stands for the command above. `<project>` is the folder of the project to verify (absolute).
 
-### «Verifica il progetto»
+## The actions
+
+### «Verify the project»
 
 ```
-tcv verifica <progetto> --no-installa
+tcv verifica <project> --no-installa
 ```
 
-**Tempo**: una verifica completa dura spesso piu' dei 2 minuti che il terminale di Claude Code da' a un comando (su un
-progetto grande anche 5-10 minuti): lanciala in background (`run_in_background`) e aspetta la notifica, oppure con un
-timeout piu' lungo (fino a 600000 ms). Per ricontrollare solo cio' che hai cambiato bastano
-`tcv scan <progetto> --changed` (le modifiche non ancora committate) o `tcv scan <progetto> --files a.py,b.py`,
-molto piu' veloci.
+**Time**: a full verification often takes longer than the 2 minutes Claude Code's terminal gives a command (on a
+large project even 5-10 minutes): run it in the background (`run_in_background`) and wait for the notification, or with a
+longer timeout (up to 600000 ms). To check again only what you have changed,
+`tcv scan <project> --changed` (the changes not yet committed) or `tcv scan <project> --files a.py,b.py`
+are enough, and much faster.
 
-Riferisci in poche righe: i due punteggi (quello di sicurezza con la sua parola, se c'e': «parziale» = vale solo per
-una parte del codice, «non valutabile» = nessuno l'ha guardato, non e' «a posto»; e il motivo), quanti nuovi e risolti rispetto alla volta prima, i 3-5 problemi da
-guardare per primi (file:riga e cosa), gli strumenti utili che mancano, e il percorso di `tcv-report/report.html`.
-Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra cosa farebbe; poi
-`tcv setup --yes --only <nomi>`): scarica programmi, quindi solo con il si' dell'utente.
+Report in a few lines: the two scores (the security one with its word, if there is one: «partial» = it holds only for
+a part of the code, «cannot be rated» = nobody looked at it, it is not «all good»; and the reason), how many new and resolved compared with the previous time, the 3-5 problems to
+look at first (file:line and what), the useful tools that are missing, and the path of `tcv-report/report.html`.
+If useful tools are missing, ask whether to install them (`tcv setup --dry-run` shows what it would do; then
+`tcv setup --yes --only <names>`): it downloads programs, so only with the user's yes.
 
-### «Verifica e correggi» / «sistemalo»
+### «Verify and fix» / «fix it»
 
-1. `tcv verifica <progetto> --no-installa`.
-2. Correzioni automatiche sicure: `tcv fix <progetto> --dry-run`, mostra il diff, poi `tcv fix <progetto> --yes`
-   (azioni GitHub bloccate allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti,
-   digest delle immagini Docker, dipendenze vulnerabili nella stessa versione principale). Le righe «Non corretto»
-   dicono cosa resta a mano: per un salto di versione principale dicono anche da quale dipendenza diretta arriva il
-   pacchetto («si sistema aggiornando svgo»). Riferiscile all'utente; non aggiornare a mano senza il suo si'.
-3. Revisione: **sei tu il revisore**, senza API e senza costi. Prendi i risultati da rivedere, dal piu' urgente:
+1. `tcv verifica <project> --no-installa`.
+2. Safe automatic fixes: `tcv fix <project> --dry-run`, show the diff, then `tcv fix <project> --yes`
+   (GitHub actions pinned to the SHA, `persist-credentials: false` in the checkouts without push, requirement versions,
+   Docker image digests, vulnerable dependencies within the same major version). The «Not fixed» lines
+   say what is left to do by hand: for a major version jump they also say which direct dependency the
+   package comes from («fixed by updating svgo»). Report them to the user; do not update by hand without their yes.
+3. Review: **you are the reviewer**, without API and without cost. Take the findings to review, most urgent first:
    ```
-   tcv findings.list pending_review=true --limit 20 --data <progetto>
-   tcv findings.read finding=<id> --data <progetto>
+   tcv findings.list pending_review=true --limit 20 --data <project>
+   tcv findings.read finding=<id> --data <project>
    ```
-   Apri il file e il codice attorno, segui da dove arrivano i dati, poi registra il verdetto (motivo obbligatorio):
+   Open the file and the surrounding code, follow where the data comes from, then record the verdict (reason required):
    ```
-   tcv verdicts.add finding=<id> verdict=confirmed reason="..." reviewer=claude-code --data <progetto>
+   tcv verdicts.add finding=<id> verdict=confirmed reason="..." reviewer=claude-code --data <project>
    ```
-   `false_positive` solo se il codice dimostra che non e' un problema; `uncertain` se manca il contesto. Per molti
-   verdetti usa uno script `run` (un JSON per riga, vedi AGENTS.md): se un passo sbaglia non si salva niente.
-4. Correggi nel codice i `confirmed`, uno alla volta, con modifiche piccole.
-5. Riverifica: `tcv verifica <progetto> --no-installa` deve mostrarli come risolti, senza nuovi problemi.
-6. Non sopprimere un problema vero per farlo sparire: una soppressione (`suppressions.add`) solo per un falso
-   positivo, con il motivo vero. Niente commit se l'utente non lo chiede.
+   `false_positive` only if the code proves that it is not a problem; `uncertain` if the context is missing. For many
+   verdicts use a `run` script (one JSON per line, see AGENTS.md): if a step fails nothing is saved.
+4. Fix in the code the `confirmed` ones, one at a time, with small changes.
+5. Verify again: `tcv verifica <project> --no-installa` must show them as resolved, with no new problems.
+6. Do not suppress a real problem to make it disappear: a suppression (`suppressions.add`) only for a false
+   positive, with the real reason. No commits unless the user asks for them.
 
-### «Controlla tutti i miei progetti»
+### «Check all my projects»
 
 ```
 tcv progetti elenco
 tcv progetti verifica --apri
 ```
 
-`tcv progetti aggiungi <cartella>` o `tcv progetti aggiungi github:Z0CC0/<nome>` per aggiungerne uno. Riferisci i
-progetti piu' a rischio (prima riga del cruscotto) e il percorso del cruscotto. Per un progetto,
-`tcv projects.read project=<nome> --json` da' in `data.commands` cosa fare (correzioni sicure, dipendenze dirette da
-aggiornare a mano in `aggiornare_a_mano`, workflow di TCV vecchio in `ci_vecchia`, strumenti da installare); per i
-progetti GitHub i comandi vanno lanciati sulla copia dell'utente, non su quella di TCV.
+`tcv progetti aggiungi <folder>` or `tcv progetti aggiungi github:Z0CC0/<name>` to add one. Report the
+riskiest projects (first row of the dashboard) and the path of the dashboard. For one project,
+`tcv projects.read project=<name> --json` gives in `data.commands` what to do (safe fixes, direct dependencies to
+update by hand in `aggiornare_a_mano`, old TCV workflow in `ci_vecchia`, tools to install); for
+GitHub projects the commands must be run on the user's copy, not on TCV's.
 
-### «Metti TCV nella CI di questo progetto»
-
-```
-tcv ci installa <progetto>
-```
-
-Scrive `.github/workflows/tcv.yml`; poi chiedi se fare commit e push (sono passi dell'utente). Funziona solo nei
-repository GitHub privati dello stesso proprietario di TCV e consuma minuti di GitHub Actions: dillo.
-
-### «Controlla il codice mentre lavori» / «metti l'hook di Claude Code»
+### «Put TCV in this project's CI»
 
 ```
-tcv claude hook install <progetto>
+tcv ci installa <project>
 ```
 
-Solo se l'utente lo chiede, mai di tua iniziativa. Aggiunge a `<progetto>/.claude/settings.local.json` (con
-`--scope user` a `~/.claude/settings.json`, tutti i progetti) gli hook che dopo ogni tua modifica controllano il
-file con gli strumenti veloci e ti rimandano solo le falle nuove; alla fine, una volta, quelle di sicurezza gravi
-rimaste. Gli altri hook e impostazioni restano. Quando arrivano, correggile con modifiche piccole; un falso allarme
-si segna sulla riga (`tcv: ignore[<regola>] <motivo>`), mai per zittire un problema vero. `tcv claude hook status
-<progetto>` dice se ci sono, `tcv claude hook uninstall <progetto>` li toglie.
+It writes `.github/workflows/tcv.yml`; then ask whether to commit and push (those are the user's steps). In private
+repositories every run uses GitHub Actions minutes: say so.
 
-### «Rispetta il sistema dei comandi?»
+### «Check the code while you work» / «install the Claude Code hook»
 
 ```
-tcv scan <progetto> --only guida --format json,md --no-history
+tcv claude hook install <project>
 ```
 
-Poi leggi i problemi in `tcv-report/report.md`: ognuno cita la sezione della guida (THE COMMAND v8, o la GUIDA v7
-per i programmi in italiano). Con `TCV_COMMAND_CHECK=<percorso di conformance/check.py>` usa il controllo ufficiale di
-THE COMMAND. Per i programmi con un motore TCV non tocca mai quello acceso della persona: usa una porta sua e, se
-`conformance.json` lo descrive, un motore di prova su dati provvisori.
+Only if the user asks for it, never on your own initiative. It adds to `<project>/.claude/settings.local.json` (with
+`--scope user` to `~/.claude/settings.json`, all the projects) the hooks that after each of your edits check the
+file with the fast tools and send back to you only the new flaws; at the end, once, the serious security ones
+that remain. The other hooks and settings stay. When they arrive, fix them with small changes; a false alarm
+is marked on the line (`tcv: ignore[<rule>] <reason>`), never to silence a real problem. `tcv claude hook status
+<project>` says whether they are there, `tcv claude hook uninstall <project>` removes them.
 
-### Cosa sa leggere
+### «Does it follow the command system?»
 
-Oltre al codice sorgente (Python, JS/TS, Rust, Go, C/C++, Java, Kotlin, Swift, C#, PHP, Ruby, shell, MQL degli Expert
-Advisor) TCV legge i programmi compilati nel progetto (`binari`: protezioni, firma, funzioni pericolose; `capa`: il
-codice macchina, file fino a 10 MB), anche quelli di macOS (Mach-O), gli archivi nel repository (`archivi`: zip, jar,
-tar.gz aperti in memoria; manifest delle app `.apk` e `Info.plist` delle `.ipa`), i manifest Kubernetes e i chart Helm
-(`kube-linter`) e i workflow di GitHub Actions (`zizmor`). Il codice generato o minificato e i
-falsi allarmi noti scendono a info con il perche' nelle note: leggi le note prima di giudicare un risultato.
+```
+tcv scan <project> --only guida --format json,md --no-history
+```
 
-### Domande sui risultati
+Then read the problems in `tcv-report/report.md`: each one cites the section of the guide (THE COMMAND v8, or the v7 GUIDA
+for programs in Italian). With `TCV_COMMAND_CHECK=<path of conformance/check.py>` it uses THE COMMAND's official
+check. For programs with an engine TCV never touches the person's running one: it uses a port of its own and, if
+`conformance.json` describes it, a test engine on temporary data.
 
-Per domande su molti risultati («quali file hanno piu' problemi di sicurezza?») scrivi uno script e lancialo con
-`tcv py domanda.py --data <progetto>`: ha gia' `sql(...)`, `conteggi(...)`, `peggiori(n)`, `mostra(righe)` e le
-viste `risultati`, `percorsi`, `verdetti`, `scansioni` in sola lettura (dettagli in AGENTS.md).
+### What it can read
 
-### «Prepara il prompt» / «passalo a un'altra chat»
+Besides source code (Python, JS/TS, Rust, Go, C/C++, Java, Kotlin, Swift, C#, PHP, Ruby, shell, the MQL of Expert
+Advisors) TCV reads the compiled programs in the project (`binari`: protections, signature, dangerous functions; `capa`: the
+machine code, files up to 10 MB), including the macOS ones (Mach-O), the archives in the repository (`archivi`: zip, jar,
+tar.gz opened in memory; app manifests of `.apk` files and `Info.plist` of `.ipa` files), Kubernetes manifests and Helm charts
+(`kube-linter`) and GitHub Actions workflows (`zizmor`). Generated or minified code and
+known false alarms drop to info with the reason in the notes: read the notes before judging a finding.
 
-`tcv prompt.list` elenca le richieste in quattro gruppi, con i loro campi; `tcv prompt.build activity=<id> --data
-<progetto>` (o `project=<nome>`) stampa il prompt pronto con le scelte, percorsi, report, comandi e problemi compatti:
-capire (`results`, `review`, `start`, `explain findings=<id>`, `question question="..."`), controllare (`recheck`,
-`security`, `release`), correggere (`fix`, `deps`, `simplify`, `fix_one findings=<id>`), migliorare (`tests`,
-`ci_setup`, `handover`). Campi: `scope=all|security|bugs|deps|complexity`, `count=5|10|all`,
-`mode=ask_first|proceed|list_only`, `after=recheck|commit|nothing`, `notes="..."`. Il progetto in una frase, coi
-quattro numeri e i tre problemi peggiori: `tcv summary.read project=<nome>`. Il report intero da leggere o allegare
-e' `tcv-report/report.pdf` (o `report.txt`).
+### Questions about the findings
 
-## Regole
+For questions about many findings («which files have the most security problems?») write a script and run it with
+`tcv py question.py --data <project>`: it already has `sql(...)`, `conteggi(...)`, `peggiori(n)`, `mostra(righe)` and the
+views `risultati`, `percorsi`, `verdetti`, `scansioni`, read-only (details in AGENTS.md).
 
-- Un progetto scaricato o di altri: aggiungi `--untrusted` (non esegue il suo codice).
-- `tcv verifica --claude`, `tcv review auto` e `verdicts.auto` mandano il codice ad Anthropic e costano: qui non
-  servono (il revisore sei tu); usali solo se l'utente lo chiede.
-- `--verifica-segreti` (trufflehog chiede ai servizi se i segreti funzionano ancora, quindi glieli manda),
-  `tcv dast` (ZAP su un sito, serve Docker) e `tcv fuzz` (esegue il codice del progetto, non su Windows): solo se
-  l'utente lo chiede.
-- Uscite lunghe: `--json`, `--fields a,b`, `--limit n`.
-- In PowerShell `$last` va tra apici singoli; liste e oggetti meglio con `--params-file`.
+### «Prepare the prompt» / «pass it to another chat»
+
+`tcv prompt.list` lists the requests in four groups, with their fields; `tcv prompt.build activity=<id> --data
+<project>` (or `project=<name>`) prints the ready prompt with the choices, paths, reports, commands and problems in compact form:
+understand (`results`, `review`, `start`, `explain findings=<id>`, `question question="..."`), check (`recheck`,
+`security`, `release`), fix (`fix`, `deps`, `simplify`, `fix_one findings=<id>`), improve (`tests`,
+`ci_setup`, `handover`). Fields: `scope=all|security|bugs|deps|complexity`, `count=5|10|all`,
+`mode=ask_first|proceed|list_only`, `after=recheck|commit|nothing`, `notes="..."`. The project in one sentence, with the
+four numbers and the three worst problems: `tcv summary.read project=<name>`. The whole report to read or attach
+is `tcv-report/report.pdf` (or `report.txt`).
+
+## Rules
+
+- A project that was downloaded or belongs to others: add `--untrusted` (it does not run its code).
+- `tcv verifica --claude`, `tcv review auto` and `verdicts.auto` send the code to Anthropic and cost money: they are not
+  needed here (you are the reviewer); use them only if the user asks for it.
+- `--verifica-segreti` (trufflehog asks the services whether the secrets still work, so it sends them there),
+  `tcv dast` (ZAP on a site, needs Docker) and `tcv fuzz` (runs the project's code, not on Windows): only if
+  the user asks for it.
+- Long outputs: `--json`, `--fields a,b`, `--limit n`.
+- In PowerShell `$last` goes in single quotes; lists and objects are better with `--params-file`.

@@ -2,7 +2,7 @@
 
 Skipped when the tool is not installed. The tools are looked for on PATH and, read-only, in TCV's own tools folder
 (fixture strumenti_veri: TCV_TOOLS_DIR if set, otherwise the person's): nothing a test writes ends up there. The
-"Strumenti reali" workflow installs them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
+"Real tools" workflow installs them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
 present: there, a missing tool is a failure. test_every_external_tool_has_a_real_case keeps the list complete: an
 external tool has its case here or is in SENZA_CASO with the reason.
 """

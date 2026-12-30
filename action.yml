@@ -1,71 +1,71 @@
 name: THE CODE VERIFIER
-description: Analisi statica con filtro del rumore basato sul contesto, punteggio pesato e report.
+description: Static analysis with context-based noise filtering, a weighted score and reports.
 branding:
   icon: shield
   color: blue
 
 inputs:
   path:
-    description: Cartella da analizzare
+    description: Folder to analyze
     default: "."
   fail-on:
-    description: "Gravita' che fa fallire il job (critical, high, medium, low, info). Vuoto = mai"
+    description: "Severity that makes the job fail (critical, high, medium, low, info). Empty = never"
     default: ""
   formats:
-    description: Formati del report
+    description: Report formats
     default: "json,html,sarif,md,pr,review"
   only:
-    description: Esegui solo questi strumenti (separati da virgola). Vuoto = tutti quelli disponibili
+    description: Run only these tools (comma-separated). Empty = all the available ones
     default: ""
   skip:
-    description: Salta questi strumenti
+    description: Skip these tools
     default: ""
   extra-tools:
-    description: "Strumenti Python da installare con pip prima della scansione (es. semgrep,pip-audit,checkov)"
+    description: "Python tools to install with pip before the scan (e.g. semgrep,pip-audit,checkov)"
     default: "semgrep"
   python-version:
-    description: Versione di Python
+    description: Python version
     default: "3.12"
   changed:
-    description: "Solo i file cambiati rispetto a questo riferimento Git, es. lo SHA di base della pull request, github.event.pull_request.base.sha (serve actions/checkout con fetch-depth: 0). Vuoto = tutto il progetto"
+    description: "Only the files changed compared with this Git reference, e.g. the base SHA of the pull request, github.event.pull_request.base.sha (needs actions/checkout with fetch-depth: 0). Empty = the whole project"
     default: ""
   untrusted:
-    description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto; .tcv.toml, verdetti e commenti tcv: ignore valgono solo come sono nel ramo di destinazione (changed), non come li cambia la pull request"
+    description: "Untrusted project (e.g. a pull request from a fork): does not run tools that run project code; .tcv.toml, verdicts and tcv: ignore comments apply only as they are in the target branch (changed), not as the pull request changes them"
     default: "false"
   require:
-    description: "Strumenti che devono girare per forza, separati da virgola (es. gitleaks,zizmor): se uno manca o fallisce la scansione esce con 3 e il job fallisce. auto = i motori di sicurezza previsti per i linguaggi del progetto. Vuoto = nessuno"
+    description: "Tools that must run, comma-separated (e.g. gitleaks,zizmor): if one is missing or fails the scan exits with 3 and the job fails. auto = the security engines expected for the project's languages. Empty = none"
     default: ""
   comment-on-pr:
-    description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
+    description: Posts or updates a comment with the summary in pull requests (requires pull-requests write)
     default: "true"
   only-new-in-pr:
-    description: "Nelle pull request il commento elenca solo i problemi nuovi (analizza anche la base sui file toccati)"
+    description: "In pull requests the comment lists only the new problems (it also analyzes the base on the touched files)"
     default: "true"
   upload-artifact:
-    description: Carica la cartella del report come artifact
+    description: Uploads the report folder as an artifact
     default: "true"
   setup:
-    description: "Strumenti che TCV scarica da solo prima della scansione (impronta controllata). Vuoto = nessuno"
+    description: "Tools that TCV downloads by itself before the scan (digest checked). Empty = none"
     default: "gitleaks,trivy,osv-scanner,opengrep,shellcheck,hadolint"
   sarif:
-    description: "Carica i risultati nella scheda Security di GitHub (code scanning; nei repository privati serve GitHub Code Security, se manca il passo non ferma il job)"
+    description: "Uploads the findings to GitHub's Security tab (code scanning; private repositories need GitHub Code Security, if it is missing the step does not stop the job)"
     default: "true"
 
 outputs:
   security:
-    description: "Punteggio di sicurezza (0-100); vuoto se non e' valutabile (nessun motore ha guardato il codice)"
+    description: "Security score (0-100); empty if it cannot be rated (no engine looked at the code)"
     value: ${{ steps.scan.outputs.security }}
   security-state:
-    description: "Quanto vale il punteggio di sicurezza: full, partial (una parte del codice non e' stata guardata) o none (non valutabile)"
+    description: "What the security score is worth: full, partial (a part of the code was not looked at) or none (cannot be rated)"
     value: ${{ steps.scan.outputs.security-state }}
   quality:
-    description: Punteggio dei probabili difetti (0-100)
+    description: Score of the probable defects (0-100)
     value: ${{ steps.scan.outputs.quality }}
   active:
-    description: Numero di risultati attivi
+    description: Number of active findings
     value: ${{ steps.scan.outputs.active }}
   report-dir:
-    description: Cartella del report
+    description: Report folder
     value: ${{ steps.scan.outputs.report-dir }}
 
 runs:
@@ -75,7 +75,7 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Installa THE CODE VERIFIER
+    - name: Install THE CODE VERIFIER
       shell: bash
       env:
         EXTRA: ${{ inputs.extra-tools }}
@@ -85,9 +85,9 @@ runs:
           python -m pip install --quiet $(echo "$EXTRA" | tr ',' ' ')
         fi
 
-    # La chiave della cache: il catalogo degli strumenti e la loro lista, in un'impronta (la chiave non puo'
-    # contenere virgole, e hashFiles legge solo dentro il repository: l'azione, usata da un altro, sta fuori)
-    - name: Impronta del catalogo degli strumenti
+    # The cache key: the catalog of the tools and their list, in one digest (the key cannot
+    # contain commas, and hashFiles reads only inside the repository: the action, used by another one, is outside)
+    - name: Digest of the tool catalog
       id: catalogo
       if: inputs.setup != ''
       shell: bash
@@ -97,27 +97,27 @@ runs:
         impronta=$(python -c 'import hashlib,os,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read() + os.environ["SETUP"].encode()).hexdigest()[:16])' "$GITHUB_ACTION_PATH/src/tcv/download.py")
         echo "impronta=$impronta" >> "$GITHUB_OUTPUT"
 
-    - name: Cache degli strumenti
+    - name: Tool cache
       if: inputs.setup != ''
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/tcv-strumenti
         key: tcv-strumenti-${{ runner.os }}-${{ steps.catalogo.outputs.impronta }}
 
-    - name: Strumenti scaricati da TCV
+    - name: Tools downloaded by TCV
       if: inputs.setup != ''
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         SETUP: ${{ inputs.setup }}
-      # tcv: ignore[github-env] il valore scritto viene da RUNNER_TEMP del runner, non da chi apre una pull request
+      # tcv: ignore[github-env] the value written comes from the runner's RUNNER_TEMP, not from whoever opens a pull request
       run: |
         echo "TCV_TOOLS_DIR=${RUNNER_TEMP}/tcv-strumenti" >> "$GITHUB_ENV"
-        TCV_TOOLS_DIR="${RUNNER_TEMP}/tcv-strumenti" tcv setup --yes --only "$SETUP" || echo "::warning::alcuni strumenti non scaricati: la copertura sara' parziale"
+        TCV_TOOLS_DIR="${RUNNER_TEMP}/tcv-strumenti" tcv setup --yes --only "$SETUP" || echo "::warning::some tools were not downloaded: the coverage will be partial"
 
-    - name: Scansione della base (per i soli problemi nuovi)
+    - name: Scan of the base (for the new problems only)
       if: inputs.only-new-in-pr == 'true' && github.event_name == 'pull_request' && inputs.changed != ''
-      continue-on-error: true   # senza la base il commento elenca tutto, come prima
+      continue-on-error: true   # without the base the comment lists everything, as before
       shell: bash
       env:
         TCV_PATH: ${{ inputs.path }}
@@ -128,19 +128,19 @@ runs:
       run: |
         base="${RUNNER_TEMP}/tcv-base"
         elenco="${RUNNER_TEMP}/tcv-file-pr.txt"
-        # i file che la pull request aggiunge o cambia, come li vede tcv scan --changed
+        # the files the pull request adds or changes, as tcv scan --changed sees them
         (cd "$TCV_PATH" && git diff --name-only --relative --diff-filter=ACMR "$(git merge-base "$TCV_CHANGED" HEAD)" --) > "$elenco"
         git worktree add --quiet --detach "$base" "$TCV_CHANGED"
-        # nella base: gli stessi file, cosi' il confronto dice cosa e' nuovo
+        # in the base: the same files, so the comparison says what is new
         args=(scan "$base/$TCV_PATH" --out "${RUNNER_TEMP}/tcv-base-report" --format json --no-history --files "@$elenco")
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
-        # nella base la configurazione fidata e' quella della base stessa (HEAD della copia di lavoro)
+        # in the base the trusted configuration is that of the base itself (HEAD of the working copy)
         [ "$UNTRUSTED" = "true" ] && args+=(--untrusted --config-base HEAD)
         tcv "${args[@]}" > /dev/null || true
         git worktree remove --force "$base" || true
 
-    - name: Scansione
+    - name: Scan
       id: scan
       shell: bash
       env:
@@ -158,7 +158,7 @@ runs:
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
         [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
-        # non fidato: .tcv.toml, verdetti e commenti tcv: ignore come sono nel ramo di destinazione
+        # untrusted: .tcv.toml, verdicts and tcv: ignore comments as they are in the target branch
         [ "$UNTRUSTED" = "true" ] && [ -n "$TCV_CHANGED" ] && args+=(--config-base "$TCV_CHANGED")
         [ -n "$TCV_CHANGED" ] && args+=(--changed "$TCV_CHANGED")
         [ -n "$TCV_REQUIRE" ] && args+=(--require "$TCV_REQUIRE")
@@ -170,20 +170,20 @@ runs:
         python - "$out/report.json" >> "$GITHUB_OUTPUT" <<'EOF'
         import json, sys
         d = json.load(open(sys.argv[1], encoding="utf-8"))
-        voto = d["scores"]["security"]  # null quando nessun motore ha guardato il codice
+        voto = d["scores"]["security"]  # null when no engine looked at the code
         print(f"security={'' if voto is None else voto}")
         print(f"security-state={d['scores'].get('security_state') or 'full'}")
         print(f"quality={d['scores']['quality']}")
         print(f"active={d['summary']['active']}")
         EOF
         echo "report-dir=$out" >> "$GITHUB_OUTPUT"
-        # quali file ci sono, per i passi dopo (hashFiles non legge fuori dalla cartella del repository)
+        # which files there are, for the later steps (hashFiles does not read outside the repository folder)
         [ -f "$out/report.md" ] && echo "md=true" >> "$GITHUB_OUTPUT"
         [ -f "$out/report.sarif" ] && echo "sarif=true" >> "$GITHUB_OUTPUT"
         if [ -f "$out/report.md" ]; then cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
         if [ "$code" -gt 1 ]; then exit "$code"; fi
 
-    - name: Commento sulla pull request
+    - name: Comment on the pull request
       if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.md == 'true'
       shell: bash
       env:
@@ -204,15 +204,15 @@ runs:
           gh api "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
         fi
 
-    - name: Risultati nella scheda Security
+    - name: Findings in the Security tab
       if: inputs.sarif == 'true' && steps.scan.outputs.sarif == 'true'
-      continue-on-error: true   # repository privato senza Code Security: il report resta nel riepilogo e nell'artifact
+      continue-on-error: true   # private repository without Code Security: the report stays in the summary and in the artifact
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.scan.outputs.report-dir }}/report.sarif
         category: the-code-verifier
 
-    - name: Carica il report
+    - name: Upload the report
       if: inputs.upload-artifact == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -220,7 +220,7 @@ runs:
         path: ${{ steps.scan.outputs.report-dir }}
         retention-days: 14
 
-    - name: Soglia
+    - name: Threshold
       if: inputs.fail-on != ''
       shell: bash
       env:
@@ -235,7 +235,7 @@ runs:
         hits = [f for f in d["findings"] if f["status"] == "active" and f["category"] in sec
                 and rank[f["severity"]] >= rank[sys.argv[2]]]
         if hits:
-            print(f"::error::{len(hits)} risultati di sicurezza >= {sys.argv[2]}")
+            print(f"::error::{len(hits)} security findings >= {sys.argv[2]}")
             for f in hits[:20]:
                 print(f"::error file={f['path']},line={f['line'] or 1}::{f['tool']}/{f['rule_id']}: {f['message'][:200]}")
             sys.exit(1)

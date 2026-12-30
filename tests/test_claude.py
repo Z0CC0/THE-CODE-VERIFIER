@@ -20,7 +20,7 @@ def test_install_show_remove(capsys):
     assert "{RADICE}" not in testo and "{COMANDO}" not in testo
     assert "Skill installata:" in capsys.readouterr().out
     assert main(["claude", "installa"]) == 0  # di nuovo: aggiorna
-    assert main(["claude", "mostra"]) == 0 and "## Le azioni" in capsys.readouterr().out
+    assert main(["claude", "mostra"]) == 0 and "## The actions" in capsys.readouterr().out
     assert main(["claude", "togli"]) == 0 and not dest.parent.exists()
 
 
@@ -56,12 +56,12 @@ def test_la_skill_avvisa_del_tempo():
     """1.1.5, punto 71: la skill non diceva che una verifica completa dura piu' dei 2 minuti del terminale di Claude
     Code (il comando veniva fermato a meta'). Ora lo dice, con i modi giusti."""
     testo = claude.testo(ROOT)
-    assert "2 minuti" in testo and "run_in_background" in testo and "600000" in testo
+    assert "2 minutes" in testo and "run_in_background" in testo and "600000" in testo
     assert "--changed" in testo and "--files" in testo
 
 
 def test_la_skill_dice_dell_hook_solo_se_chiesto():
     """1.1.5, punto 67: la skill spiega l'hook di Claude Code, da installare solo se l'utente lo chiede."""
     testo = claude.testo(ROOT)
-    assert "tcv claude hook install <progetto>" in testo and "Solo se l'utente lo chiede" in testo
+    assert "tcv claude hook install <project>" in testo and "Only if the user asks for it" in testo
     assert "tcv claude hook uninstall" in testo

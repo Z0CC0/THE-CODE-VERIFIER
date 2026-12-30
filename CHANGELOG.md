@@ -9,6 +9,8 @@ Every entry starts with `### In short`: one sentence and a few points, 8 at most
 That text becomes the release on GitHub once CI has passed the tests on `main` (`release.yml`); the rest of the
 entry is the detail. The tag `vX.Y.Z` is pushed with Git after the commit.
 
+"Project A" and "project B" are two large private projects on which every version is tried.
+
 ## [1.2.1] - 2026-12-29
 
 ### In short
@@ -115,9 +117,9 @@ The last version of the Windows work list: commands have English names (the Ital
 
 TCV fast while you work: the cache really works, a file is checked in a few seconds instead of 20, and a hook (installed only if you ask for it) has TCV check every file Claude Code edits, sending the new security holes back to it at once.
 
-- **A cache that is really useful**: `.tcv-history.jsonl`, `.tcv-reviews.json` and `events.jsonl` are TCV's state files and no longer change the project's fingerprint (before, every scan added a line to the history and the cache was never used). On THE-QUANT the second full scan goes from 125 to 37 seconds, with the same findings.
-- **Few files, little work**: with `--files` and `--changed` bandit, ruff, opengrep/semgrep, gitleaks, ESLint, cppcheck and PSScriptAnalyzer receive only the given files; flow looks at those files and their neighbors; mypy, pyright, tsc, vulture, jscpd, pysa and guida (which make sense on the whole project) are skipped and TCV says so, except with `--only` or `[gate] require`. In partial scans gitleaks looks at the files as they are now (and with `--changed RIF` at the commits since RIF), the whole history stays with the full scan. On THE-QUANT one file with the fast tools goes from 17-25 to 5-6 seconds, `--changed` with one file from 34-40 to 6-9 seconds and from 2 to 0.6 GB of memory.
-- **clippy and mypy do not start from scratch**: every project has its own working folders in TCV's cache (2 GB at most for clippy, 512 MB for mypy, the oldest are deleted); the second clippy run on THE-QUANT goes from 123 to 12 seconds and from 3.6 to 0.2 GB. `tcv dottore` says how much they take up, `tcv dottore --svuota-cache` deletes them.
+- **A cache that is really useful**: `.tcv-history.jsonl`, `.tcv-reviews.json` and `events.jsonl` are TCV's state files and no longer change the project's fingerprint (before, every scan added a line to the history and the cache was never used). On project A the second full scan goes from 125 to 37 seconds, with the same findings.
+- **Few files, little work**: with `--files` and `--changed` bandit, ruff, opengrep/semgrep, gitleaks, ESLint, cppcheck and PSScriptAnalyzer receive only the given files; flow looks at those files and their neighbors; mypy, pyright, tsc, vulture, jscpd, pysa and guida (which make sense on the whole project) are skipped and TCV says so, except with `--only` or `[gate] require`. In partial scans gitleaks looks at the files as they are now (and with `--changed RIF` at the commits since RIF), the whole history stays with the full scan. On project A one file with the fast tools goes from 17-25 to 5-6 seconds, `--changed` with one file from 34-40 to 6-9 seconds and from 2 to 0.6 GB of memory.
+- **clippy and mypy do not start from scratch**: every project has its own working folders in TCV's cache (2 GB at most for clippy, 512 MB for mypy, the oldest are deleted); the second clippy run on project A goes from 123 to 12 seconds and from 3.6 to 0.2 GB. `tcv dottore` says how much they take up, `tcv dottore --svuota-cache` deletes them.
 - **Hooks for Claude Code**: `tcv claude hook install <progetto>` (or `--scope user` for all projects) adds three checks to the Claude Code settings. After every change to a file TCV checks it with the fast tools and sends back to Claude only the new security holes (never twice), so it fixes them at once; at the end of the work it checks the files of the session again and reports once the serious security holes that are left. It never blocks Claude because of an error in TCV, has a time cap, merges the settings without touching the rest; `uninstall` and `status`.
 - **VS Code extension**: on save it checks only the saved file with the fast tools (the full verification stays a command) and it finds TCV even when it is used from `tcv.cmd`, with the Python of its `.venv`.
 - **Small things**: `--watch` suggests `tcv regola <id>`, which works; the skill warns that a full verification exceeds the 2 minutes of Claude's terminal; `events.jsonl`, `tcv-report/` and Claude's local settings end up in `.git/info/exclude`; clear messages for `hook install` and `hook uninstall`; in the GitHub Actions examples TCV at a version and the checkout at a SHA, never `@main`.
@@ -127,7 +129,7 @@ TCV fast while you work: the cache really works, a file is checked in a few seco
 
 ### In short
 
-Fewer false alarms: the numbers and the «serious problems» say what really counts. On THE-QUANT the findings that count go from 1049 to 367 and the serious ones from 34 to 1, and the first of the «three worst» is the real defect (`sys` used without importing it) and no longer a false alarm.
+Fewer false alarms: the numbers and the «serious problems» say what really counts. On project A the findings that count go from 1049 to 367 and the serious ones from 34 to 1, and the first of the «three worst» is the real defect (`sys` used without importing it) and no longer a false alarm.
 
 - **Summary and severity**: informational findings no longer enter the four numbers (they stay in the report); complexity and duplicates are never «serious» (the measurement stays, medium at most); a finding is serious only with at least medium confidence, except for secrets and known vulnerabilities of dependencies; at equal priority the most serious comes first. `[severita]` in `.tcv.toml` wins over everything.
 - **Python**: mypy without a project configuration and `var-annotated` become information; vulture no longer reports FastAPI routes and the other decorators as never used; ruff B008 knows `Body()`, `Depends()` and the other parameters of FastAPI and Typer; `== 0.0` is no longer a suspicious comparison between decimals; B904 and F541 are style; F821 on a name that appears only in a quoted annotation drops to low; B608 with placeholders taken from the pieces of the query drops to low; B604 no longer flags the project's functions that do not start processes.
@@ -193,7 +195,7 @@ TCV also speaks English, prepares the prompts to give to Claude Code and after e
 - **PDF and TXT reports**: every scan also writes `report.pdf` and `report.txt` with everything (scores, what to do first, tools, every finding with its data path, verdict and how to fix it); `progetti.verifica` writes the summary of all projects. TCV writes the PDF by itself, without libraries: 3000 findings in half a second. `report.read` says where they are, `report.write` rewrites them (for example in another language).
 - **Window**: Prompt screen with the COPY button; «WHAT TO DO NOW» in the dashboard; at the end of a check the buttons to open PDF, TXT and folder; in the Findings the explanation in plain words and PROMPT FOR CLAUDE; reports menu; language in the Settings, which changes at once.
 - **Data path in JavaScript**: the fields of a destructured parameter are followed one by one and doubled quotes (`'` -> `''`) count as protection for SQL and PowerShell: the false alarms on ATLAS-max, ATLAS-mem and ATLAS-video are gone. `@babel/parser` is now on the PC and the tests use the real parser.
-- **Live tests and APIs**: `tcv api --solo-lettura` sends only GET requests (tried on a copy of THE QUANT: 7 server errors (500) found and reported); the local model really tried for verdicts and fixes, with a fix accepted even when the model gets the indentation of the lines wrong.
+- **Live tests and APIs**: `tcv api --solo-lettura` sends only GET requests (tried on a copy of project A: 7 server errors (500) found and reported); the local model really tried for verdicts and fixes, with a fix accepted even when the model gets the indentation of the lines wrong.
 - **Clean-up**: 109 functions from round 13 brought back to complexity 15 or less, with 172 new tests and identical findings on the real projects; an Opengrep fix at the start of the file is no longer skipped; an OSV advisory with a strange `database_specific` does not stop the reading.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC (1306 passing).
 
@@ -207,7 +209,7 @@ New checks, which work without a network too and speak Italian: AI agent files, 
 - **Text** (tool `testo`): in every text file, characters that reverse text direction (Trojan Source), invisible characters, tag characters and variation selectors (text hidden for the AI), leftover git conflicts.
 - **Electron**: unrestricted navigation and new windows, no permission handler, missing CSP, webviews with `allowpopups`, custom protocols that read files, `executeJavaScript`/`insertCSS` with variables, security warnings turned off, dangerous Chromium options, fuses (RunAsNode, NODE_OPTIONS, asar integrity). 22 findings on the 8 Electron apps, all correct.
 - **Encryption**: certificates not checked in Node, Rust and PowerShell, old TLS protocols, signatures and tokens compared with `==` (rule `confronto-non-costante`, with the fix from 0.9.8), outdated ciphers, short RSA keys, short GCM tags.
-- **Web servers**: decimal numbers from the request that accept `nan` and `inf` (`numero-nan`: 8 on THE-QUANT, all correct), passwords and hashes returned in responses (FastAPI, Django REST Framework).
+- **Web servers**: decimal numbers from the request that accept `nan` and `inf` (`numero-nan`: 8 on project A, all correct), passwords and hashes returned in responses (FastAPI, Django REST Framework).
 - **Data path**: HTML pages with external data in `flow` (Python); messages from other Discord users as external data in Vencord plugins and prototype pollution in `flow-js`; arguments of Tauri commands reaching programs and files.
 - **Infrastructure**: tools `compose` (privileged containers, Docker socket, host network, database ports open on all interfaces, plain-text passwords) and `workflow` (`curl ... | bash`, `iwr ... | iex`, secrets in the `env` of the whole workflow).
 - **Logs** (tool `log`): passwords, tokens, keys and card numbers written to the logs.
@@ -222,12 +224,12 @@ New checks, which work without a network too and speak Italian: AI agent files, 
 
 Automatic fixes: `tcv fix` also uses the tools' own fixes, corrects security defects in Python and JavaScript code, and the AI fixes are more reliable, even with a model on the computer.
 
-- **The tools' fixes**: ruff, zizmor, ESLint, shellcheck, PSScriptAnalyzer, Opengrep and clippy fix in a temporary copy; TCV keeps only what makes the problem disappear without creating others. Only those the tool calls safe are safe; the others are proposals that `tcv fix` shows separately and that are applied one by one by id (`sicura=false`, `data.da_scegliere`). clippy and Opengrep only when asked for by name, clippy never with `--untrusted`. On THE-QUANT: 17 safe fixes from ruff and 2 from clippy (a third did not compile and was removed by itself).
+- **The tools' fixes**: ruff, zizmor, ESLint, shellcheck, PSScriptAnalyzer, Opengrep and clippy fix in a temporary copy; TCV keeps only what makes the problem disappear without creating others. Only those the tool calls safe are safe; the others are proposals that `tcv fix` shows separately and that are applied one by one by id (`sicura=false`, `data.da_scegliere`). clippy and Opengrep only when asked for by name, clippy never with `--untrusted`. On project A: 17 safe fixes from ruff and 2 from clippy (a third did not compile and was removed by itself).
 - **Security in the code**: constant-time comparison for signatures and tokens, tar with `filter="data"`, `secrets` in place of `random` for secrets, `mktemp`, jinja2 with autoescape, cookies with `secure`/`httponly`/`samesite`, jwt with the signature verified, `send_file` with a built path, SQL with parameters, `float()` that refuses nan and inf; only where a TCV rule flags the case, almost all as proposals.
 - **Defects**: forgotten `breakpoint()` calls, mutable lists in dataclasses, locks created at every use, comparisons with NaN.
 - **AI fixes**: up to 3 attempts with the reason for the rejection sent back to the model; those that delete code or import packages the project does not have are rejected; tests compared one by one (the ones that passed before must pass); JS/TS verified again with ESLint and tsc; a false positive is valid only when the model is certain.
 - **Local model**: `[ai] fornitore = "locale"` for verdicts and fixes written by a model on the computer (llama-server, compatible with the OpenAI API): no code leaves the PC and zero cost; only addresses on this PC, never for an untrusted project. Not tried live (the server was off): tried with a fake server.
-- **Not done**: Python files with a BOM are skipped by the code fixes (5 on THE-QUANT); Opengrep is not installed on this PC, tried with a fake output.
+- **Not done**: Python files with a BOM are skipped by the code fixes (5 on project A); Opengrep is not installed on this PC, tried with a fake output.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC (949 passing).
 
 ## [0.9.7] - 2026-12-24
@@ -256,7 +258,7 @@ Dependencies and supply chain: TCV says which vulnerabilities are really being a
 
 - **Malicious packages**: OSV's MAL- advisories (and CWE-506) are critical, under supply chain, with no discount even if the package is only needed for development; the message says to remove it and change the keys. Before, they came out as medium.
 - **osv-scanner 2.x**: it reads `experimental_analysis` (2.x had renamed the field, and the "function never called" reduction no longer took effect), uses `--all-vulns` and `--output-file`, handles `unimportant`.
-- **Priority**: EPSS from FIRST and the CISA KEV catalog with `[dependencies] online` (24-hour cache, off with `--untrusted`); defects of the hang or slowdown kind found only in development dependencies drop to info (THE PC: 11 out of 25; THE-CORD: 8 out of 9); reachability estimate for Rust and Go from the affected functions in the OSV records; `[contesto] esposto = "locale"` lowers the advisories that can only be attacked over the network.
+- **Priority**: EPSS from FIRST and the CISA KEV catalog with `[dependencies] online` (24-hour cache, off with `--untrusted`); defects of the hang or slowdown kind found only in development dependencies drop to info (project B: 11 out of 25; THE-CORD: 8 out of 9); reachability estimate for Rust and Go from the affected functions in the OSV records; `[contesto] esposto = "locale"` lowers the advisories that can only be attacked over the network.
 - **Package health**: from deps.dev quarantine and archiving on PyPI, low Scorecard ("poorly maintained": 6 on the real projects), names similar to much more widely used packages; command `dipendenze.controlla` before installing.
 - **Supply chain**: lockfiles with packages taken from outside the registry or without integrity hashes, `--extra-index-url`; rule `dipendenze-senza-attesa` (npm, pnpm, uv, bun, Dependabot) with an automatic fix that sets 7 days and does not block fixed versions that have just come out; the `dependabot.yml` written by TCV has the `cooldown`.
 - **Report**: one update per package ("tar 7.5.24: 22 advisories, updating to 8.0.2 closes them all"), also with `risultati.list raggruppa=true`; exceptions from `osv-scanner.toml` and `fino_alla_correzione` in the suppressions; OpenVEX export (`--format vex`) to pass to `trivy --vex`.
@@ -308,7 +310,7 @@ End of the 103-point plan: TCV's code is simpler (point 99) and better tested (p
 Group 10 of the plan: reports, dashboard and automation. The dashboard becomes an interactive page with charts and project families, every finding has its explanation and its page, two versions can be compared, and TCV can do the nightly round by itself with reports and notifications.
 
 - **Dashboard** (68, 86): filters, search, sorting, a chart of the trend of all projects and of each one, «what changed since yesterday» (from the second day of saved states); a single file, with no libraries from the internet.
-- **Reports** (69): highlighted code and a data path to follow step by step, even without JavaScript; every rule links to its page. THE-QUANT's report goes from 5.0 to 5.9 MB.
+- **Reports** (69): highlighted code and a data path to follow step by step, even without JavaScript; every rule links to its page. Project A's report goes from 5.0 to 5.9 MB.
 - **Explanations** (70, 71): `tcv spiega <id>` / `risultati.spiega` without AI; 410 rule pages (648 since 0.9.3; TCV, bandit, ruff, opengrep, zizmor, gitleaks, osv...) with `tcv regola` and `regole.list` / `regole.read`; on the followed projects 99% of the findings have their page.
 - **Comparison** (73): `tcv confronta v1 v2` / `scansioni.confronta` checks two tags or commits in temporary copies, without touching the folder (even with unsaved changes).
 - **Watch** (74): `tcv scan --watch` checks the files just saved again with the fast tools.
@@ -327,7 +329,7 @@ Group 7 of the plan, second part: the data path comes to JavaScript/TypeScript a
 - **JS/TS data path** (3): new tool `flow-js`: it follows data from Express, Koa, Fastify, Next.js, from the Electron window (IPC and preload), from the page, from the network and from the command line, across functions, callbacks, classes and files (`require`, `import`, `tsconfig.json` aliases), to shell, eval, SQL (Prisma `*Unsafe` included), paths, redirects, contacted addresses, HTML and external programs. The @babel/parser reader (pinned version, without scripts) is installed with `tcv setup --only flow-js`; without Node the tool is skipped with the reason.
 - **Safe frameworks** (8): `flow` recognizes Django's ORM and `raw()`/`extra()` with the parameters passed separately, SQLAlchemy's `select()` and `text()` with `:nome`/`bindparams`, Pydantic's typed and validated fields, and FastAPI's `Query()`/`Body()` as request data. `text()`, `raw()` and `RawSQL` composed with the data, `EmailStr` and `model_construct()` are still reported.
 - **Bundled rules** (8): the SQL rule for opengrep no longer reports SQLAlchemy's `select()` and `bindparams()` (2 fewer false positives) and reports `text()`, `literal_column()` and `Model.objects.raw()` composed with the data (5 out of 5).
-- **On real projects**: THE-CORD 7 findings in 4 seconds, all correct (6 have a single cause in `rivela/native.ts`: the folder chosen by the page is not restricted); THE PC (Windows) none, and on a copy with 4 dangerous IPC handlers added it finds them all; THE-QUANT from 7 to 11 paths in Python (the 4 new ones are `Body(...)` parameters previously mistaken for `Depends`).
+- **On real projects**: THE-CORD 7 findings in 4 seconds, all correct (6 have a single cause in `rivela/native.ts`: the folder chosen by the page is not restricted); project B (Windows) none, and on a copy with 4 dangerous IPC handlers added it finds them all; project A from 7 to 11 paths in Python (the 4 new ones are `Body(...)` parameters previously mistaken for `Depends`).
 - **TCV's own tests** (100, first part): tool download from 68 to 89% of lines covered, reading library from 65 to 95%, tsc from 59 to 83%; TCV's overall coverage measured at 87%.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC (645 passing).
 
@@ -337,11 +339,11 @@ Group 7 of the plan, second part: the data path comes to JavaScript/TypeScript a
 
 Group 11 of the plan: the AI part costs less and tries its fixes before proposing them, you can ask questions about the findings, data paths can be read in words, tools can be added without touching the code, and there is an extension for VS Code.
 
-- **Review with Claude** (92): model `claude-opus-5-6` (with zero data retention `claude-opus-5-5`); by default only critical, high and medium; instructions and code in the cache; `--batch` uses the Batch API at half price, with the verdicts collected when it is run again; the estimate gives the cost right away and with the Batch API. **Change**: with `--dry-run` the AI commands no longer call the API. On THE-QUANT the estimate goes from 1955 to 21 findings (about $0.73, $0.37 with the Batch API).
+- **Review with Claude** (92): model `claude-opus-5-6` (with zero data retention `claude-opus-5-5`); by default only critical, high and medium; instructions and code in the cache; `--batch` uses the Batch API at half price, with the verdicts collected when it is run again; the estimate gives the cost right away and with the Batch API. **Change**: with `--dry-run` the AI commands no longer call the API. On project A the estimate goes from 1955 to 21 findings (about $0.73, $0.37 with the Batch API).
 - **Triage** (95): `verdetti.triage` and `tcv.autoreview.triage()` judge only the new findings, with the Batch API.
 - **Questions** (94): `tcv chiedi "..."` / `risultati.chiedi`: Claude searches the data with local functions (search, count, read, summary, read-only SQL) and does not receive the whole report; the code of secrets never leaves.
 - **Claude's fixes, tried first** (63, 93): `tcv fix --ai` and `correzioni.proponi_ai` / `list_ai` / `applica_ai`: every fix is tried in a temporary copy of the project (the problem must disappear, no new one, a `tcv: ignore` does not count, tests only on request and never with `--untrusted`); it is applied after confirmation and only if the file has not changed.
-- **Data paths** (96): every finding with a data path has as its first note the sentence that tells it («The input comes from standard input in engine/cli.py at line 409, ... and ends up in code that is executed at line 583»), without AI; on THE-QUANT 7 out of 7.
+- **Data paths** (96): every finding with a data path has as its first note the sentence that tells it («The input comes from standard input in engine/cli.py at line 409, ... and ends up in code that is executed at line 583»), without AI; on project A 7 out of 7.
 - **Plugins** (103): an external tool is added with a TOML file (SARIF or simple JSON) in the plugins folder or with `[[plugin]]` in `.tcv.toml` (trusted projects only); guide in `PLUGIN.md`, example in `esempi/plugin/`.
 - **VS Code** (75): extension in `vscode/` that shows the findings of `tcv scan` in the editor (tried with a fake `vscode` module: VS Code is not on this PC).
 - **Not tried live**: Batch API, cache, questions and AI fixes (no API key on this PC: only fake clients).
@@ -351,11 +353,11 @@ Group 11 of the plan: the AI part costs less and tries its fixes before proposin
 
 ### In short
 
-Group 12 of the plan: TCV has a real window, in Rust and Slint with the look of THE QUANT, which does exactly what the terminal does.
+Group 12 of the plan: TCV has a real window, in Rust and Slint, which does exactly what the terminal does.
 
-- **Window** (67): dashboard of the followed projects (the riskiest at the top with its three problems), verification of one or all of them with the progress and «stop after this one», findings with filters, surrounding code, data path and verdicts, fixes shown line by line and applied after a confirmation, settings, Git hooks and followed projects. Every button is a command of the registry (`tcv exec ... --json`), the window writes no files by itself and reloads when the state files change from the terminal. Colors all taken from THE QUANT, checked by a test.
+- **Window** (67): dashboard of the followed projects (the riskiest at the top with its three problems), verification of one or all of them with the progress and «stop after this one», findings with filters, surrounding code, data path and verdicts, fixes shown line by line and applied after a confirmation, settings, Git hooks and followed projects. Every button is a command of the registry (`tcv exec ... --json`), the window writes no files by itself and reloads when the state files change from the terminal. Colors all taken from one theme, checked by a test.
 - **Commands** (67): `tcv finestra` (if it has not been built it prints the `cargo build` command) and `tcv finestra --menu-start`; `progetti.read` gives `dati`; `progetti.verifica` applies the verdicts saved next to the reports of the projects that keep them outside their folder (before, they were lost); «use the window» among the non-commands.
-- **Numbers**: 19 MB executable, about 33 MB of memory, dashboard of the 12 projects in about 2 seconds, THE-QUANT's 3145 findings in about 3.
+- **Numbers**: 19 MB executable, about 33 MB of memory, dashboard of the 12 projects in about 2 seconds, project A's 3145 findings in about 3.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC (573 passing, 9 for the window in Rust).
 
 ## [0.8.7] - 2026-12-24
@@ -365,7 +367,7 @@ Group 12 of the plan: TCV has a real window, in Rust and Slint with the look of 
 Group 9 of the plan: probable defects and quality. Checks that find real defects and not style: pyright on request next to mypy without counting twice, more ruff rules, Rust crashes, complex functions without tests, mutation testing on request, SQL migrations that lock the database, broken links and forgotten TODOs.
 
 - **Types** (42): new tool `pyright` (separate npm), if the project configures it or it is asked for; without a configuration it drops one level; with mypy the same error stays one and weighs once. It is not faster than mypy: that is why it is off by default.
-- **Python** (43): 45 ruff defect rules picked on real projects (`__eq__` without `__hash__`, identical branches, `open()` without encoding...), explained in Italian. On THE-QUANT, THE ATLAS, THE STUDIO and TCV: 4 new findings, all correct.
+- **Python** (43): 45 ruff defect rules picked on real projects (`__eq__` without `__hash__`, identical branches, `open()` without encoding...), explained in Italian. On project A, THE ATLAS, THE STUDIO and TCV: 4 new findings, all correct.
 - **Rust** (44): clippy reports `unwrap`, `expect`, `panic!`, `todo!` outside tests, without the harmless cases (`build.rs`, `.lock().unwrap()`, constants) and without the code generated by Slint.
 - **Tests** (46, 47): new built-in tool `copertura` (complex functions never run by the tests, from `coverage.xml`/`lcov.info`, or never mentioned); `mutazioni` with mutmut or Stryker, only on request and never with `--untrusted` (not tried live: no project has them installed).
 - **SQL** (49): `squawk` from the catalog with its digest: PostgreSQL migrations that lock tables.
@@ -392,7 +394,7 @@ Group 8 of the plan: new security checks. Four built-in tools for source code (T
 - **macOS** (33): `binari` reads Mach-O files (32/64-bit and universal: signature, PIE, executable stack, libraries from writable folders) and recognizes extensionless files by their first bytes.
 - **Mobile apps** (37): in the `.apk` the Android manifest (debug apps, backup, plain-text traffic, exported components), in the `.ipa` the `Info.plist` (App Transport Security) and the programs inside.
 - **Live tests** (38, 39): `tcv dast` / `scansioni.dast` (ZAP baseline with Docker) and `tcv fuzz` / `scansioni.fuzz` (atheris, never with `--untrusted`, not on Windows).
-- **On real projects**: 1 new and correct finding (THE-CORD-LITE's `null` CSP), no false alarms; THE QUANT's Mach-O for macOS can now be read (signed, PIE). Not tried live on this PC: verified trufflehog (it would send the secrets to the services), `trivy image` and ZAP (Docker is missing), atheris (it does not run on Windows), real APKs and IPAs (none on the PC).
+- **On real projects**: 1 new and correct finding (THE-CORD-LITE's `null` CSP), no false alarms; project A's Mach-O for macOS can now be read (signed, PIE). Not tried live on this PC: verified trufflehog (it would send the secrets to the services), `trivy image` and ZAP (Docker is missing), atheris (it does not run on Windows), real APKs and IPAs (none on the PC).
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC (519 passing).
 
 ## [0.8.5] - 2026-12-24
@@ -407,7 +409,7 @@ Group 7 of the plan, first part: precision. Every finding now has a confidence, 
 - **Examples** (9): `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks` and `*.stories.*` files count like tests.
 - **Confidence** (10): high, medium or low for every finding, from agreeing tools, data path, reviews, noisy rules; it decides the order of the report.
 - **Exposure** (11): a security defect weighs 1.5 times in a file that answers on the network, half in a development script.
-- **Open servers** (26): new built-in tool `server-aperti`: who listens on the whole network, medium without a token, low with an access check or in a container. THE-QUANT and THE PC (Windows) have the token: low.
+- **Open servers** (26): new built-in tool `server-aperti`: who listens on the whole network, medium without a token, low with an access check or in a container. Project A and project B (Windows) have the token: low.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC.
 
 ## [0.8.4] - 2026-12-24
@@ -440,7 +442,7 @@ Group 5 of the plan: dependencies. Dependency advisories weigh for what they are
 - **Dependabot** (65): `tcv ci dependabot` (and `ci.dependabot`) writes `.github/dependabot.yml` for the project's ecosystems.
 - **Workflows** (66): `tcv fix --only installazione-senza-versione` pins today's version in the `npm install -g` and `pip install` of workflows.
 - **Fixed**: `tcv dottore --rete` stopped with an error at the check of the TCV version; the files of the fixes are written only inside the project; `usedforsecurity=False` on a line after the call is now recognized; type and style warnings in TCV's code.
-- **Today's scores** (full recheck): THE PC (Windows) from 3 to 27, THE-CORD from 17 to 23; THE-CORD-LITE drops from 91 to 82 and THE-QUANT from 18 to 17 because of RUSTSEC advisories published in the meantime and MPL licenses now known.
+- **Today's scores** (full recheck): project B (Windows) from 3 to 27, THE-CORD from 17 to 23; THE-CORD-LITE drops from 91 to 82 and project A from 18 to 17 because of RUSTSEC advisories published in the meantime and MPL licenses now known.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC.
 
 ## [0.8.2] - 2026-12-24
@@ -449,7 +451,7 @@ Group 5 of the plan: dependencies. Dependency advisories weigh for what they are
 
 Group 4 of the plan: trading, licenses, SBOM and certificate. More checks on Expert Advisors and the new checks on Python bots, the automatic fix of MQL orders whose outcome is not checked, the licenses of all dependencies from deps.dev, the SBOM at every verification and a verification certificate to give to whoever receives the program.
 
-- **MQL** (27): for every EA, check of margin, of the minimum stop level and of trading allowed; slippage over 100 points; orders in a `while` with no exit. On THE-QUANT: 12 EAs without a margin check.
+- **MQL** (27): for every EA, check of margin, of the minimum stop level and of trading allowed; slippage over 100 points; orders in a `while` with no exit. On project A: 12 EAs without a margin check.
 - **Python bots** (28): new built-in tool `trading`: orders whose outcome is not checked, `order_send` without `retcode`, broker credentials in the code.
 - **Fixes** (62): `tcv fix --only mql-esito-ignorato` adds `if(!...) Print(...)` with the broker's error code to orders on a single line.
 - **Licenses** (12): the licenses of packages that are not installed come from deps.dev (one request for all, 30-day cache); pnpm lockfiles can now be read. On THE-CORD 278 licenses out of 278.
@@ -462,7 +464,7 @@ Group 4 of the plan: trading, licenses, SBOM and certificate. More checks on Exp
 
 ### In short
 
-Group 3 of the plan: THE PC for Windows and local projects. TCV checks Electron apps, PowerShell scripts (also with Microsoft's PSScriptAnalyzer) and C# code without compiling it; it follows local folders and those of the Mac without writing anything inside them. THE PC (Windows) and the Mac's ATLAS-brain enter the dashboard.
+Group 3 of the plan: project B for Windows and local projects. TCV checks Electron apps, PowerShell scripts (also with Microsoft's PSScriptAnalyzer) and C# code without compiling it; it follows local folders and those of the Mac without writing anything inside them. Project B (Windows) and the Mac's ATLAS-brain enter the dashboard.
 
 - **Electron** (18): new built-in tool `electron`. On the 5 Electron apps of the HUB folder the window settings are fine; two `openExternal` and one preload in THE MACRO remain to be looked at.
 - **PowerShell** (22): built-in tool `powershell` (download-and-run, Defender, firewall, UAC, certificates, passwords) and `psscriptanalyzer`, downloaded from the PowerShell Gallery with its SHA-512 digest checked.
@@ -495,7 +497,7 @@ Group 1 of the 103-point plan: speed and maintenance. The cache is on, `tcv prog
 
 - **Speed** (97): the results cache is on by default; the key covers the content of every file, the tool version and the settings.
 - **Speed** (98): `tcv progetti verifica` skips projects with the same commit, no changes, the same TCV version and a verification less than 20 hours old; `--tutto` (or `tutto=true`) to redo them.
-- **Speed** (36): capa remembers the result by file digest and version: a big program (THE QUANT.exe) is analyzed once, until it changes.
+- **Speed** (36): capa remembers the result by file digest and version: a big program (project A's exe) is analyzed once, until it changes.
 - **Tools** (101, 102): `tcv setup --aggiorna` updates the tools downloaded by TCV; TCV records the digest of every executable and `tcv dottore` says whether it has been changed.
 - **Diagnosis** (76): new `tcv dottore`: writable folders, programs present, missing tools, digests; with `--rete` also the new versions of the tools and of TCV.
 - **Folders** (77): `TCV_HOME` moves tools, projects and cache together (useful inside the Claude app).
@@ -507,7 +509,7 @@ Group 1 of the 103-point plan: speed and maintenance. The cache is on, `tcv prog
 
 ### In short
 
-The copies of GitHub projects made by TCV on Windows no longer change the files' line endings: with `core.autocrlf` the `.sh` scripts arrived with Windows line endings and shellcheck reported every line. And a script for zsh, which shellcheck cannot read, is no longer a severe defect. On THE-PC the probable defects score goes back from 17 to almost 100.
+The copies of GitHub projects made by TCV on Windows no longer change the files' line endings: with `core.autocrlf` the `.sh` scripts arrived with Windows line endings and shellcheck reported every line. And a script for zsh, which shellcheck cannot read, is no longer a severe defect. On project B the probable defects score goes back from 17 to almost 100.
 
 - **Fixed**: the copies are made with `core.autocrlf=false`; those already made are put right at the next verification (local setting, then the files rewritten from the rebuilt index).
 - **Fixed**: shellcheck's SC1071 and SC1008 (unsupported shell, like zsh) become info «script not checked» instead of a high defect.
@@ -527,7 +529,7 @@ The skill for Claude Code and AGENTS.md describe what is new in the last rounds:
 
 ### In short
 
-TCV reports sensitive files saved in git (`.env`, private keys, keystores, credentials) even when the content does not look like a token, and the dashboard says when the TCV workflow in a project's CI is old (THE-QUANT is at 0.4.9).
+TCV reports sensitive files saved in git (`.env`, private keys, keystores, credentials) even when the content does not look like a token, and the dashboard says when the TCV workflow in a project's CI is old (project A is at 0.4.9).
 
 - **Secrets**: new rule `file-sensibile` (high) for files saved in git that usually contain secrets: `.env` (not `.env.example`), `id_rsa` and the like, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx`, `.ppk`, `.git-credentials`, `.netrc`, `credentials.json`; `.npmrc` and `.pypirc` only if they have a token or a password.
 - **Dashboard**: among the commands to put things right, `tcv ci installa` when the workflow written by TCV is from an earlier version.
@@ -558,11 +560,11 @@ The dashboard says which direct dependencies to update by hand and why: on THE-C
 
 ### In short
 
-The `guida` tool can no longer reach a program's real engine: on THE-QUANT it was talking to the engine running on the PC (with the real data) and came out of it with 5 false alarms. Now it always uses a free port and, if the program describes its engine, starts a test one on temporary data.
+The `guida` tool can no longer reach a program's real engine: on project A it was talking to the engine running on the PC (with the real data) and came out of it with 5 false alarms. Now it always uses a free port and, if the program describes its engine, starts a test one on temporary data.
 
 - **Security**: for programs with an always-on engine the port variable (`<NOME>_PORT` and the one in `conformance.json`) points to a free port: the checks never reach the person's engine. They were reads and trials with `--dry-run`, but they were not supposed to touch it.
 - **Analysis**: with `conformance.json` (key `engine`) `guida` starts a test engine on the free port and on the temporary data, runs the checks and stops it; if it does not start (its libraries are missing) it says so and checks what can be checked with the engine off.
-- **Effect**: on THE-QUANT the 5 problems of `status` and `inspect` were false; the informational warning «engine off» remains.
+- **Effect**: on project A the 5 problems of `status` and `inspect` were false; the informational warning «engine off» remains.
 - **Version**: released without GitHub's CI (December minutes used up): full tests on the PC.
 
 ## [0.7.1] - 2026-12-24
@@ -601,7 +603,7 @@ For every vulnerable dependency TCV says which direct dependency it comes from: 
 
 ### In short
 
-TCV recognizes four Python cases that were false alarms: SQL with names from a fixed list, ElementTree in modern Python, imports inside one's own package, paths from the terminal in scripts. On THE-QUANT security goes from 16 to 19.
+TCV recognizes four Python cases that were false alarms: SQL with names from a fixed list, ElementTree in modern Python, imports inside one's own package, paths from the terminal in scripts. On project A security goes from 16 to 19.
 
 - **Analysis**: B608 and formatted-sql-query drop to info when every name put into the query comes from a loop over a constant (`for t in TABELLE`), from a list or dictionary written by hand just above or from an `if x not in (...)` check; a list built from other data is not enough.
 - **Analysis**: ElementTree, minidom and sax (B313-B319, use-defused-xml) drop to low: since Python 3.7.1 they do not resolve external entities.
@@ -673,7 +675,7 @@ THE CODE VERIFIER also reads the compiled programs found in projects (.exe, .dll
 - **Analysis**: protections turned off (ASLR and DEP/NX medium; CFG, PIE, RELRO low or info) and `.exe` files without a digital signature.
 - **Analysis**: functions that together make it possible to write into other processes, read the keys of the whole system, download and run programs; compressed or obfuscated files (UPX, Themida, VMProtect...); tokens and keys inside the file (without reporting their value).
 - **Supply chain**: a compiled program saved in git; if the source is next to it (Cargo.toml, CMakeLists.txt, Visual Studio project...) TCV advises building it in the CI and publishing it as a release.
-- **Effect**: on THE-QUANT it reports `desktop/THE QUANT.exe`, saved in git next to its Cargo.toml, without a signature and without CFG.
+- **Effect**: on project A it reports `desktop/app.exe`, saved in git next to its Cargo.toml, without a signature and without CFG.
 
 ## [0.5.9] - 2026-12-23
 
@@ -730,7 +732,7 @@ TCV now downloads cppcheck on Windows by itself too: C and C++ code is no longer
 
 ### In short
 
-The probable defects score becomes honest: the same rule repeated hundreds of times no longer crushes it to 1/100. On THE-QUANT it goes from 1 to 11, on THE CODE VERIFIER from 11 to 33; security does not change.
+The probable defects score becomes honest: the same rule repeated hundreds of times no longer crushes it to 1/100. On project A it goes from 1 to 11, on THE CODE VERIFIER from 11 to 33; security does not change.
 
 - **Score**: in probable defects a rule weighs at most as much as its 5 worst findings; all of them stay in the report.
 - **Score**: security still counts every finding in full.
@@ -743,7 +745,7 @@ The probable defects score becomes honest: the same rule repeated hundreds of ti
 THE CODE VERIFIER analyzes MetaTrader Expert Advisors (MQL4 and MQL5), the programs that move real money and that no public tool checks.
 
 - **Analysis**: new built-in tool `mql`: orders whose outcome is not checked (if the broker rejects them, the EA does not know), positions opened with stop loss 0, orders without a magic number, `Sleep()` inside `OnTick`, `==` between prices, `#import` of DLLs.
-- **Analysis**: on the 14 EAs of THE-QUANT it finds 49 spots (39 ignored outcomes, 9 positions without a stop loss, 1 comparison between prices); the ones looked at by hand are real.
+- **Analysis**: on the 14 EAs of project A it finds 49 spots (39 ignored outcomes, 9 positions without a stop loss, 1 comparison between prices); the ones looked at by hand are real.
 - **Coverage**: MQL is no longer among the «not analyzed» languages of the dashboard.
 
 ## [0.5.2] - 2026-12-22
@@ -832,7 +834,7 @@ THE CODE VERIFIER also analyzes Swift (SwiftLint) and Kotlin (detekt): only defe
 
 ### In short
 
-Less noise: warnings in tests no longer lower the scores, and TCV recognizes the most common false positives by itself, always explaining why. On THE-QUANT security goes from 6 to 14 without hiding anything real.
+Less noise: warnings in tests no longer lower the scores, and TCV recognizes the most common false positives by itself, always explaining why. On project A security goes from 6 to 14 without hiding anything real.
 
 - **Score**: warnings in tests stay in the report but do not count (secrets, dependencies and supply chain always count); the report says how many they are.
 - **Score**: the folders `collaudi` and `collaudo` are recognized as test code.
@@ -849,7 +851,7 @@ Less noise: warnings in tests no longer lower the scores, and TCV recognizes the
 
 ### In short
 
-The `guida` check no longer marks as errors the choices that the GUIDA allows for programs with an always-on engine (2.20), and no longer hides different problems of the same kind. Tried on THE-QUANT: from 6 warnings (4 wrong) to 1 real one and a note.
+The `guida` check no longer marks as errors the choices that the GUIDA allows for programs with an always-on engine (2.20), and no longer hides different problems of the same kind. Tried on project A: from 6 warnings (4 wrong) to 1 real one and a note.
 
 - **Analysis**: with the engine off, `stato`, `stato --json` and `inspect` cannot be tested: now it is an informational warning («check again with the engine running») instead of three errors.
 - **Analysis**: message E8 can list other verbs after the seven, like `| py <file|->` (2.21).

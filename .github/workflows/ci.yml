@@ -1,7 +1,7 @@
 name: CI
 
-# I minuti di GitHub Actions costano: Linux 1, Windows 2, macOS 10. A ogni push: Linux e Windows;
-# macOS una volta a settimana e a mano (Run workflow), perche' da solo consumava piu' di tutto il resto.
+# GitHub Actions minutes cost money: Linux 1, Windows 2, macOS 10. On every push: Linux and Windows;
+# macOS once a week and by hand (Run workflow), because on its own it used more than all the rest.
 on:
   push:
     branches: [main, "ci/**"]
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
@@ -36,9 +36,9 @@ jobs:
         run: python -m pip install -e ".[dev,scanners]"
       - name: Unit tests
         run: python -m pytest -q
-      - name: Pericoli trovati e falsi allarmi (solo controlli interni)
+      - name: Dangers found and false alarms (built-in checks only)
         if: runner.os == 'Linux'
-        run: python tests/misura/misura.py --confronta   # fallisce se un caso va peggio di tests/misura/attesi.json
+        run: python tests/misura/misura.py --confronta   # fails if a case does worse than tests/misura/attesi.json
       - name: Tool discovery
         run: tcv tools
       - name: Self-scan (pip-installable scanners only)
@@ -61,14 +61,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: write   # l'azione carica il SARIF nella scheda Security (repository pubblico)
+      security-events: write   # the action uploads the SARIF to the Security tab (public repository)
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
       - name: Run the composite action on this repository
         id: tcv
-        uses: ./  # tcv: ignore[self-repository] si prova proprio l'azione di questo commit
+        uses: ./  # tcv: ignore[self-repository] the action of this very commit is what is being tested
         with:
           only: bandit,ruff,supplychain,logic,complexity,dependencies,opengrep
           extra-tools: semgrep

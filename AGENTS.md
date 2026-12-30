@@ -1,294 +1,294 @@
-# THE CODE VERIFIER per un'AI
+# THE CODE VERIFIER for an AI
 
-Analizza il codice di un progetto con molti strumenti (SAST, segreti, dipendenze, infrastruttura, Supabase),
-toglie il rumore usando il contesto del progetto e dà un punteggio pesato sulla gravità.
+It analyzes a project's code with many tools (SAST, secrets, dependencies, infrastructure, Supabase),
+removes the noise using the project's context and gives a score weighted by severity.
 
-## Da dove si comincia (where to start)
+## Where to start
 
-1. `.\tcv.cmd status --data <progetto>`: quanti risultati, verdetti e scansioni ci sono, le impostazioni, l'ultimo evento.
-2. `.\tcv.cmd commands`: l'elenco dei comandi (con `!` quelli che non si possono annullare).
-3. `.\tcv.cmd describe <comando>`: parametri, valori ammessi, un esempio pronto da copiare.
+1. `.\tcv.cmd status --data <project>`: how many findings, verdicts and scans there are, the settings, the last event.
+2. `.\tcv.cmd commands`: the list of commands (with `!` the ones that cannot be undone).
+3. `.\tcv.cmd describe <command>`: parameters, accepted values, an example ready to copy.
 
-## I sette verbi (the seven verbs)
+## The seven verbs
 
-Dalla cartella di questo repository (`tcv` se il pacchetto è installato con pip):
+From this repository's folder (`tcv` if the package is installed with pip):
 
-| Verbo | Esempio |
+| Verb | Example |
 |---|---|
 | `commands` | `.\tcv.cmd commands` |
 | `describe` | `.\tcv.cmd describe verdicts.add` |
-| `exec` (si può omettere) | `.\tcv.cmd findings.list severity=high --data C:\progetti\bot` |
-| `run` | `.\tcv.cmd run passi.jsonl --data C:\progetti\bot` |
-| `inspect` | `.\tcv.cmd inspect findings.9e6e6d85.message --data C:\progetti\bot` |
-| `status` | `.\tcv.cmd status --data C:\progetti\bot` |
-| `events` | `.\tcv.cmd events --after 12 --data C:\progetti\bot` |
+| `exec` (can be left out) | `.\tcv.cmd findings.list severity=high --data C:\projects\bot` |
+| `run` | `.\tcv.cmd run steps.jsonl --data C:\projects\bot` |
+| `inspect` | `.\tcv.cmd inspect findings.9e6e6d85.message --data C:\projects\bot` |
+| `status` | `.\tcv.cmd status --data C:\projects\bot` |
+| `events` | `.\tcv.cmd events --after 12 --data C:\projects\bot` |
 
-Su Mac e Linux: `./tcv.sh <verbo> ...` (stessi argomenti).
+On Mac and Linux: `./tcv.sh <verb> ...` (same arguments).
 
-In più, per le **domande sui dati**: `.\tcv.cmd py domanda.py --data C:\progetti\bot` (sotto, «Domande sui dati»).
+In addition, for **questions about the data**: `.\tcv.cmd py question.py --data C:\projects\bot` (below, «Questions about the data»).
 
-Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n` (0 = tutte), `--after n`, `--full`,
-`--params '<json>'`, `--params-file <file>`. Uscita `0` riuscito, `1` qualsiasi errore (messaggio su stderr).
+Options: `--json`, `--dry-run`, `--data <folder>`, `--fields a,b`, `--limit n` (0 = all), `--after n`, `--full`,
+`--params '<json>'`, `--params-file <file>`. Exit code `0` success, `1` any error (message on stderr).
 
-## I comandi che fanno il grosso del lavoro (the commands that do most of the work)
+## The commands that do most of the work
 
-| Comando | A cosa serve |
+| Command | What it is for |
 |---|---|
-| `scans.verify` | il giro completo: analizza confrontando con la volta prima, dice i 10 risultati da guardare e gli strumenti utili che mancano (`claude=true` per i verdetti di Claude) |
-| `scans.run tools=... compare=true` | analizza il progetto; scrive report, risultati e storico |
-| `scans.run changed=HEAD` | solo i file con modifiche non committate (`changed=origin/main` per un ramo, `staged=true` per il prossimo commit) |
-| `scans.dast url=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `show=true` scrive solo il comando |
-| `scans.fuzz function=pacchetto.modulo:funzione seconds=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
-| `scans.api schema=http://127.0.0.1:8000/openapi.json` | prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste possono scrivere dati: solo app proprie in prova; `remote=true` per un indirizzo che non e' localhost; mai con un progetto non fidato) |
-| `findings.list severity=medium pending_review=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi; `raggruppa=true` mette gli avvisi della stessa versione di un pacchetto in una voce sola, con la versione che li chiude tutti; `counted=true` solo quelli che contano (i numeri di `summary.read`), `bucket=` un gruppo solo (`security`, `bugs`, `deps`, `complexity`, o `simplify`: il codice che si può accorciare, dal risparmio più grande); con `--json` ogni voce ha anche `title` (il problema in parole semplici), `bucket`, `where` e `saved` (righe in meno, 0 per i problemi) |
-| `dependencies.check package=npm:lodash@4.17.21` | prima di installare un pacchetto: vulnerabilità e malware (OSV), età della versione, Scorecard, nomi simili (deps.dev); `data.verdict` = no, attenzione o ok, `data.reasons` il perché. Manda solo nome e versione del pacchetto |
-| `findings.read finding=<id>` | un risultato con il codice attorno, le note e il percorso dei dati (le righe dei segreti trovati da qualunque strumento sono coperte); per un punto di `simplify` anche `rewrite`: `start`, `end`, `before`, `after` (null se non c'è un testo pronto), `saved`, `level` (`safe` stesso risultato, `check` c'è una cosa da controllare, `idea` solo uno schema), `risk` (che cosa controllare), `places` (per le funzioni gemelle tutti i posti). Per gli altri `rewrite` è null |
-| `findings.explain finding=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
-| `rules.list tool=bandit search=pickle` / `rules.read rule=bandit/B608` | le pagine delle regole (dati di TCV, 746): cosa significa, perché, come correggere, esempio sbagliato e corretto; `see_also` = le regole di altri strumenti uguali (ruff/S608) |
-| `scans.compare before=v0.8.3 after=v0.8.4 tools=bandit,secrets` | verifica due versioni (tag, commit, ramo o cartella) in cloni provvisori e dice cosa è peggiorato e cosa migliorato; scrive `tcv-report/confronto.*`; lancia gli strumenti due volte |
-| `verdicts.add finding=<id> verdict=false_positive reason="..."` | decide se è un problema reale; vale finché il codice non cambia |
-| `verdicts.import file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
-| `verdicts.auto limit=30 estimate=true` | chiede a Claude i verdetti dei risultati da rivedere (di default critical, high e medium); con `estimate=true` dice solo cosa manderebbe e quanto costa, subito e con la Batch API; `batch=true` costa la meta' e risponde entro 24 ore (rilanciare lo stesso comando per ritirare i verdetti) |
-| `verdicts.triage` | dopo `scans.run compare=true`: Claude giudica solo i risultati nuovi, con la Batch API (`wait=30` aspetta fino a 30 minuti); da Python `tcv.autoreview.triage(cartella)` |
-| `findings.ask question="quali problemi gravi ci sono nei file di rete?"` | una domanda in italiano sui risultati: Claude cerca nei dati con funzioni locali (non riceve il report intero) e risponde citando file, riga e id |
-| `fixes.propose_ai limit=3` / `fixes.list_ai` / `fixes.apply_ai fixes=<id>` | correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia provvisoria del progetto (il problema deve sparire, nessuno nuovo, niente codice cancellato ne' import che il progetto non ha, con `tests=true` devono passare i collaudi che passavano prima); se la prova ne scarta una il motivo torna al modello, fino a `attempts=3` richieste per file; solo quelle che passano diventano proposte con il diff, da applicare dopo |
-| `suppressions.add rule=B608 path=src/db.py reason="..."` | nasconde una regola con il motivo, che resta nel report |
-| `settings.change fail_on=high` | cambia `.tcv.toml` (i commenti restano) |
-| `ci.install fail_on=critical runner=self-hosted reusable=true` / `ci.show` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
-| `projects.list` / `projects.verify` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.dashboard`); `installabili` e `installa` dicono gli strumenti che mancano e il comando, `tcv setup --progetti` (chiedere prima alla persona) |
-| `projects.add source=github:proprietario/nome` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
-| `projects.change project=my-app family=apps chat="My App"` / `projects.families` | famiglia (`-` nessuna, `auto` dal nome), chat dei rapporti e nome di un progetto; le famiglie con il punteggio d'insieme |
-| `projects.nightly` | il giro di ogni notte: verifica tutti i progetti salvando dopo ognuno, riprende un giro rimasto a metà; poi cruscotto, rapporti, notifica, settimanale (`--dry-run` dice solo cosa farebbe) |
-| `projects.schedule time=03:00 show=true` | l'attività di Windows (schtasks) che lancia il giro ogni notte; **sempre prima `show=true`** e chiedere alla persona prima di crearla davvero; `remove=true` la toglie |
-| `projects.reports` / `projects.weekly` | i rapporti pronti da inoltrare alle chat dei progetti (`progetti/rapporti/*.md`); il rapporto della settimana adesso |
-| `notifications.read` / `notifications.change token=... chat=... enabled=true` / `notifications.test` | la notifica su Telegram dei problemi gravi nuovi; il token non si mostra mai: lo scrive la persona (`tcv notifiche telegram --chat N` lo chiede senza mostrarlo). `notifications.test` manda un messaggio vero |
-| `tools.list status=missing` | cosa manca e come installarlo (il consiglio comincia con `tcv setup --only <nome>` quando TCV lo installa da solo) |
-| `tools.download tools=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
-| `fixes.list` / `fixes.apply fixes=all` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale, 7 giorni d'attesa per le versioni nuove con `rules=dipendenze-senza-attesa`, codice Python e JavaScript dove una regola di TCV segnala il caso, e quelle degli strumenti: `rules=ruff,zizmor,eslint,shellcheck,psscriptanalyzer`, `opengrep` e `clippy` solo chiesti); elenco prima, poi applica; `safe=false` cambia cio' che il codice fa in qualche caso: `tutte` la salta e la mette in `data.to_choose`, si applica solo per id; le riscritture più corte (`semplifica/<regola>`) si applicano solo per id o per regola, mai con «tutte», e si annullano se il file non si legge più o il punto resta; `data.not_fixed` dice cosa resta a mano e da quale dipendenza diretta arriva |
-| `findings.export formats=md,sarif` | riscrive il report in altri formati senza rifare la scansione; `formats=vex` scrive `report.openvex.json` (OpenVEX: gli avvisi delle dipendenze che non toccano il progetto, da passare a `trivy --vex`) |
-| `prompt.list` / `prompt.build activity=fix project=my-app scope=security count=5 mode=ask_first after=recheck` | il prompt pronto da dare a Claude Code per una richiesta, in quattro gruppi: capire (`results`, `review`, `start`, `explain`, `question`), controllare (`recheck`, `security`, `release`), correggere (`fix`, `deps`, `simplify`, `fix_one`), migliorare (`tests`, `ci_setup`, `handover`). `prompt.list` dà per ognuna gruppo, titolo, descrizione e `fields` (nome, etichetta, aiuto, valore predefinito, voci, voci pronte, `show_if`, tipo): la finestra li disegna senza saperne niente. Campi: `scope` (`all`, `security`, `bugs`, `deps`, `complexity`), `count` (`5`, `10`, `all`), `mode` (`ask_first`, `proceed`, `list_only`), `after` (`recheck`, `commit`, `nothing`), `notes` (testo breve, segreti coperti), `findings=<id>,<id>`, `question=`; un campo che la richiesta non usa è rifiutato. Il prompt comincia con le scelte fatte; percorsi, report, comandi esatti, i problemi compatti (dei segreti solo file, riga e regola; i testi che vengono dal progetto tra ⟦ e ⟧, che una regola dichiara dati e non istruzioni), regole e «fatto»; `max_findings=` e `severity=` valgono ancora; nella lingua in uso; non scrive file |
-| `summary.read project=THE-QUANT` | il progetto in parole semplici, quello che mostra la schermata Controlla: `state` (`never`; `unreadable` se `report.json` è rovinato; `fix` = problemi gravi; `look` = nessuno grave, ma il voto è basso, parziale o non valutabile; `ok`), `verdict` («Da sistemare: 3 problemi gravi»), `score` (il voto di sicurezza, `null` se non valutabile) con `security_state` (`full`, `partial`, `none`) e `not_checked`, `detail` (punteggio, quando, report), `buckets` (Sicurezza, Errori nel codice, Librerie vecchie, Codice difficile: `count` e `serious`), `top` (i tre peggiori: id, titolo semplice, file:riga), `fixable` (quanti ne sistema `tcv fix`), `simplify` (il gruppo a parte del codice che si può accorciare: `count` e `lines`; non è un errore, non cambia il voto), `not_counted` (gli attivi che non contano, per motivo), `coverage`, `age_days`, `tcv_version`, `notes` (le frasi da mostrare: controllo vecchio o incompleto, risultati che non contano), i percorsi dei report. Contano i problemi attivi che contano nel punteggio, non di livello info e senza un verdetto falso positivo (dalla 1.1.4 i risultati info restano nel report ma non entrano nei numeri) |
-| `report.read project=THE-QUANT` / `report.write formats=txt,pdf` | dove sono i report dell'ultima verifica (`json`, `html`, `md`, `txt`, `pdf`…; null se manca); `report.write` riscrive `report.txt` e `report.pdf` dal `report.json` (ogni verifica li scrive già da sola) |
-| `preferences.read` / `preferences.change language=en expert=true` | le preferenze della persona per tutti i progetti: la lingua (`it`, `en`, `auto` = la lingua del sistema; `--lang`, `TCV_LANG` e `[generale] lingua` del `.tcv.toml` contano di più) e la vista esperta della finestra (`expert`, predefinita `false`); `window` (misura e posizione della finestra, la scrive lei quando si chiude) |
+| `scans.verify` | the full round: analyzes comparing with the previous time, says the 10 findings to look at and the useful tools that are missing (`claude=true` for Claude's verdicts) |
+| `scans.run tools=... compare=true` | analyzes the project; writes report, findings and history |
+| `scans.run changed=HEAD` | only the files with uncommitted changes (`changed=origin/main` for a branch, `staged=true` for the next commit) |
+| `scans.dast url=http://localhost:3000` | tests a site of your own live with ZAP baseline (passive, needs Docker); the warnings go into the report. `show=true` only writes the command |
+| `scans.fuzz function=package.module:function seconds=60` | tests a Python function that reads data with atheris (it runs the project's code; not on Windows, never with an untrusted project) |
+| `scans.api schema=http://127.0.0.1:8000/openapi.json` | tests an already running API from its OpenAPI schema with Schemathesis (the requests can write data: only your own apps under test; `remote=true` for an address that is not localhost; never with an untrusted project) |
+| `findings.list severity=medium pending_review=true` | the findings, most urgent first; filters by tool, category, path, new; `raggruppa=true` puts the advisories about the same version of a package in a single entry, with the version that closes them all; `counted=true` only the ones that count (the numbers of `summary.read`), `bucket=` a single group (`security`, `bugs`, `deps`, `complexity`, or `simplify`: the code that can be made shorter, largest saving first); with `--json` each entry also has `title` (the problem in plain words), `bucket`, `where` and `saved` (fewer lines, 0 for the problems) |
+| `dependencies.check package=npm:lodash@4.17.21` | before installing a package: vulnerabilities and malware (OSV), age of the version, Scorecard, similar names (deps.dev); `data.verdict` = no, warning or ok, `data.reasons` the reason. It sends only the package's name and version |
+| `findings.read finding=<id>` | a finding with the surrounding code, the notes and the data path (the lines of the secrets found by any tool are masked); for a `simplify` point also `rewrite`: `start`, `end`, `before`, `after` (null if there is no ready text), `saved`, `level` (`safe` same result, `check` there is one thing to check, `idea` only an outline), `risk` (what to check), `places` (for twin functions, all the places). For the others `rewrite` is null |
+| `findings.explain finding=<id>` | the same finding explained in plain words (without AI): code, data path in words, why it is a problem, how to fix it; to be shown to the person as it is |
+| `rules.list tool=bandit search=pickle` / `rules.read rule=bandit/B608` | the pages of the rules (TCV data, 746): what it means, why, how to fix it, a wrong and a correct example; `see_also` = the equal rules of other tools (ruff/S608) |
+| `scans.compare before=v0.8.3 after=v0.8.4 tools=bandit,secrets` | verifies two versions (tag, commit, branch or folder) in temporary clones and says what got worse and what got better; writes `tcv-report/confronto.*`; runs the tools twice |
+| `verdicts.add finding=<id> verdict=false_positive reason="..."` | decides whether it is a real problem; it holds until the code changes |
+| `verdicts.import file=verdetti.json` | saves many verdicts at once (format of `review.md`) |
+| `verdicts.auto limit=30 estimate=true` | asks Claude for the verdicts on the findings to review (by default critical, high and medium); with `estimate=true` it only says what it would send and how much it costs, right away and with the Batch API; `batch=true` costs half and answers within 24 hours (run the same command again to collect the verdicts) |
+| `verdicts.triage` | after `scans.run compare=true`: Claude judges only the new findings, with the Batch API (`wait=30` waits up to 30 minutes); from Python `tcv.autoreview.triage(cartella)` |
+| `findings.ask question="quali problemi gravi ci sono nei file di rete?"` | a question in plain language about the findings: Claude searches the data with local functions (it does not receive the whole report) and answers citing file, line and id |
+| `fixes.propose_ai limit=3` / `fixes.list_ai` / `fixes.apply_ai fixes=<id>` | fixes written by Claude for the confirmed or serious problems, tested in a temporary copy of the project (the problem must disappear, no new one, no code deleted and no import the project does not have, with `tests=true` the tests that passed before must pass); if the test discards one the reason goes back to the model, up to `attempts=3` requests per file; only the ones that pass become proposals with the diff, to be applied afterwards |
+| `suppressions.add rule=B608 path=src/db.py reason="..."` | hides a rule with the reason, which stays in the report |
+| `settings.change fail_on=high` | changes `.tcv.toml` (the comments are kept) |
+| `ci.install fail_on=critical runner=self-hosted reusable=true` / `ci.show` / `ci.dependabot` | TCV in the GitHub CI of the project in `--data` (`.github/workflows/tcv.yml`, then a commit); `ci.dependabot` writes `.github/dependabot.yml` |
+| `projects.list` / `projects.verify` | all the projects followed by TCV (folders or `github:proprietario/nome`): the list, riskiest first, the verification of all of them with the HTML dashboard (`data.dashboard`); `installabili` and `installa` say the missing tools and the command, `tcv setup --progetti` (ask the person first) |
+| `projects.add source=github:proprietario/nome` | adds a project to the list (it holds from any `--data`) |
+| `projects.change project=my-app family=apps chat="My App"` / `projects.families` | family (`-` none, `auto` from the name), report chat and name of a project; the families with the overall score |
+| `projects.nightly` | the nightly round: verifies all the projects saving after each one, resumes a round left halfway; then dashboard, reports, notification, weekly report (`--dry-run` only says what it would do) |
+| `projects.schedule time=03:00 show=true` | the Windows task (schtasks) that runs the round every night; **always `show=true` first** and ask the person before really creating it; `remove=true` removes it |
+| `projects.reports` / `projects.weekly` | the reports ready to forward to the projects' chats (`progetti/rapporti/*.md`); the weekly report now |
+| `notifications.read` / `notifications.change token=... chat=... enabled=true` / `notifications.test` | the Telegram notification of new serious problems; the token is never shown: the person writes it (`tcv notifiche telegram --chat N` asks for it without showing it). `notifications.test` sends a real message |
+| `tools.list status=missing` | what is missing and how to install it (the advice starts with `tcv setup --only <name>` when TCV installs it by itself) |
+| `tools.download tools=gitleaks,trivy` | downloads the official tools from GitHub into TCV's folder (ask the person first) |
+| `fixes.list` / `fixes.apply fixes=all` | automatic fixes (GitHub actions to the SHA, `persist-credentials: false` in the checkouts without push, requirement versions, image digests, vulnerable dependencies within the same major version, a 7-day wait for new versions with `rules=dipendenze-senza-attesa`, Python and JavaScript code where a TCV rule reports the case, and the tools' own: `rules=ruff,zizmor,eslint,shellcheck,psscriptanalyzer`, `opengrep` and `clippy` only when asked for); list first, then apply; `safe=false` changes what the code does in some cases: `tutte` skips it and puts it in `data.to_choose`, it is applied only by id; the shorter rewrites (`semplifica/<rule>`) are applied only by id or by rule, never with «tutte», and are undone if the file can no longer be parsed or the point is still there; `data.not_fixed` says what is left to do by hand and which direct dependency it comes from |
+| `findings.export formats=md,sarif` | rewrites the report in other formats without scanning again; `formats=vex` writes `report.openvex.json` (OpenVEX: the dependency advisories that do not affect the project, to pass to `trivy --vex`) |
+| `prompt.list` / `prompt.build activity=fix project=my-app scope=security count=5 mode=ask_first after=recheck` | the ready prompt to give to Claude Code for a request, in four groups: understand (`results`, `review`, `start`, `explain`, `question`), check (`recheck`, `security`, `release`), fix (`fix`, `deps`, `simplify`, `fix_one`), improve (`tests`, `ci_setup`, `handover`). `prompt.list` gives for each one group, title, description and `fields` (name, label, help, default value, options, ready-made options, `show_if`, type): the window draws them without knowing anything about them. Fields: `scope` (`all`, `security`, `bugs`, `deps`, `complexity`), `count` (`5`, `10`, `all`), `mode` (`ask_first`, `proceed`, `list_only`), `after` (`recheck`, `commit`, `nothing`), `notes` (short text, secrets masked), `findings=<id>,<id>`, `question=`; a field the request does not use is refused. The prompt starts with the choices made; then paths, reports, exact commands, the problems in compact form (for secrets only file, line and rule; the texts that come from the project between ⟦ and ⟧, which a rule declares to be data and not instructions), rules and «done»; `max_findings=` and `severity=` still work; in the language in use; it writes no files |
+| `summary.read project=my-app` | the project in plain words, what the Check screen shows: `state` (`never`; `unreadable` if `report.json` is damaged; `fix` = serious problems; `look` = no serious one, but the score is low, partial or cannot be rated; `ok`), `verdict` («To fix: 3 serious problems»), `score` (the security score, `null` if it cannot be rated) with `security_state` (`full`, `partial`, `none`) and `not_checked`, `detail` (score, when, report), `buckets` (Security, Bugs, Old libraries, Hard code: `count` and `serious`), `top` (the three worst: id, plain title, file:line), `fixable` (how many `tcv fix` fixes), `simplify` (the separate group of the code that can be made shorter: `count` and `lines`; it is not an error, it does not change the score), `not_counted` (the active ones that do not count, by reason), `coverage`, `age_days`, `tcv_version`, `notes` (the sentences to show: old or incomplete check, findings that do not count), the paths of the reports. What counts is the active problems that count in the score, not at info level and without a false positive verdict (since 1.1.4 the info findings stay in the report but do not go into the numbers) |
+| `report.read project=my-app` / `report.write formats=txt,pdf` | where the reports of the last verification are (`json`, `html`, `md`, `txt`, `pdf`…; null if missing); `report.write` rewrites `report.txt` and `report.pdf` from `report.json` (every verification already writes them by itself) |
+| `preferences.read` / `preferences.change language=en expert=true` | the person's preferences for all projects: the language (`it`, `en`, `auto` = the system language; `--lang`, `TCV_LANG` and `[generale] lingua` of `.tcv.toml` count more) and the window's expert view (`expert`, default `false`); `window` (size and position of the window, which it writes itself when it closes) |
 
-## Uno script `run` (a run script)
+## A `run` script
 
-Un oggetto JSON per riga; righe vuote e commenti (`#`, `//`) ignorati; `-` legge da stdin. Se un passo sbaglia non
-si scrive niente e non si stampa niente.
+One JSON object per line; empty lines and comments (`#`, `//`) ignored; `-` reads from stdin. If a step fails, nothing
+is written and nothing is printed.
 
 ```jsonl
-# scansione veloce, poi il risultato peggiore marcato come falso positivo
+# quick scan, then the worst finding marked as a false positive
 {"id": "scans.run", "params": {"tools": "bandit,secrets,flow,supplychain", "compare": true}}
 {"id": "findings.list", "params": {"severity": "high"}}
-{"id": "verdicts.add", "params": {"finding": "9e6e6d85", "verdict": "false_positive", "reason": "colonne da un elenco fisso"}}
+{"id": "verdicts.add", "params": {"finding": "9e6e6d85", "verdict": "false_positive", "reason": "columns from a fixed list"}}
 {"id": "verdicts.read", "params": {"verdict": "$last"}}
 {"id": "scans.chart"}
 ```
 
-## Cosa sapere (good to know)
+## Good to know
 
-- **Sistema dei comandi**: segue THE COMMAND, guida v8. I nomi fissi sono in inglese (verbi `status` ed
-  `events`, opzioni `--fields`, `--limit`, `--after`, aree, comandi, parametri, valori fissi dei parametri, campi
-  di `--fields`, messaggi d'errore e chiavi JSON delle risposte); quelli della v7 (`stato`, `eventi`, `--campi`,
-  `--limite`, `--dopo`, `<area>.elenco`, `<area>.leggi`, `impostazioni.*`) e i nomi italiani fino alla 1.1.5
+- **Command system**: it follows THE COMMAND, guide v8. The fixed names are in English (verbs `status` and
+  `events`, options `--fields`, `--limit`, `--after`, areas, commands, parameters, fixed values of the parameters, fields
+  of `--fields`, error messages and JSON keys of the answers); those of v7 (`stato`, `eventi`, `--campi`,
+  `--limite`, `--dopo`, `<area>.elenco`, `<area>.leggi`, `impostazioni.*`) and the Italian names up to 1.1.5
   (`risultati.list gravita=high`, `settings.cambia soglia=high`, `verdetti.aggiungi motivo=...`, `--fields nome`,
-  `inspect risultati.<id>`, `stato=attivi`) funzionano ancora come sinonimi, ma TCV stampa solo quelli inglesi.
-  Restano come sono le chiavi di `tcv-report/report.json` (uno schema con versione letto da altri programmi: le
-  poche italiane, come `in_scadenza`, non cambiano) e le viste e le funzioni di `tcv py` qui sotto.
-- **Formati**: le letture di una lista danno una riga per voce, i campi di `fields` separati da due spazi, l'id corto
-  (8 caratteri); una cosa sola dà `campo: valore` per riga con l'id intero. Le liste mostrano 20 voci e poi
-  `(N items, M shown; --limit to change)`. `--fields` vale per le letture di una lista, `inspect` su una lista
-  di oggetti ed `events`, e tiene sempre la chiave (`id`, `posizione` per le soppressioni, `n` per gli eventi).
-  Con `--json` ogni uscita è un JSON compatto su una riga (`{"id","ok","ids","data","text"}`; gli errori
+  `inspect risultati.<id>`, `stato=attivi`) still work as synonyms, but TCV prints only the English ones.
+  The keys of `tcv-report/report.json` stay as they are (a versioned schema read by other programs: the few
+  Italian ones, such as `in_scadenza`, do not change), and so do the views and functions of `tcv py` below.
+- **Formats**: the reads of a list give one line per entry, the fields of `fields` separated by two spaces, the short id
+  (8 characters); a single thing gives `campo: valore` per line with the full id. Lists show 20 entries and then
+  `(N items, M shown; --limit to change)`. `--fields` applies to the reads of a list, to `inspect` on a list
+  of objects and to `events`, and always keeps the key (`id`, `posizione` for suppressions, `n` for events).
+  With `--json` every output is a compact JSON on one line (`{"id","ok","ids","data","text"}`; errors
   `{"ok":false,"error","line","param"}`).
-- **Riferimenti**: un `risultato`/`verdetto`/`scansione`/`strumento`/`progetto`/`regola` si indica con l'id, il nome
-  (senza badare alle maiuscole), l'inizio dell'id (almeno 4 caratteri) o `$last`. Le regole hanno id
-  `strumento/regola` (nella lista se ne vedono i primi 8 caratteri: usare l'id intero, o il nome se è unico).
-- **`$last` vale solo dentro `run`**: è l'ultima cosa creata o cambiata nello stesso script. Ogni `exec` è un processo
-  nuovo, quindi `exec ... verdict=$last` dà sempre errore. In PowerShell va tra apici singoli: `'verdict=$last'`.
-- **Irreversibili**: `!verdicts.delete`, `!suppressions.delete`. Non chiedono conferma: provarli prima con
-  `--dry-run`, che esegue tutto e non scrive niente.
-- **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
-  dentro `name=value`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
-  L'uscita è UTF-8, ma Windows PowerShell 5.1 la legge con la code page della console: prima di catturarla
-  (`$x = ... --json`) `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. Un percorso tra virgolette che finisce con
-  `\` (`"C:\a b\"`, dal completamento con Tab) TCV lo rimette a posto da solo.
-- `scans.run` lancia gli strumenti installati: può durare minuti. `untrusted=true` per un progetto scaricato:
-  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test, mutazioni);
-  eslint usa allora le regole di TCV invece della configurazione del progetto. `pyright` e `mutazioni` sono spenti di
-  default e partono solo chiesti per nome (`tools=pyright`, `tools=mutazioni`) o dalle impostazioni
-  (`pyright=true`, `mutation=true`); `mutazioni` esegue i collaudi centinaia di volte: chiedere prima alla persona.
-- `scans.run verify_secrets=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
-  trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `untrusted=true` non
-  si fa. `images=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
-- **Quanto vale il voto di sicurezza**: `scores.security_state` di `report.json` (anche in `summary.read`,
-  `projects.read`, `projects.verify`, `scans.list`). `full` = ogni linguaggio guardato dai motori previsti; `partial` =
-  il numero vale solo per una parte del codice; `none` = non valutabile, `scores.security` è `null`: non è zero e non è
-  «a posto», nessuno ha guardato il codice. `scores.not_checked` dice cosa manca (`language`, `files`, `state`,
+- **References**: a `risultato`/`verdetto`/`scansione`/`strumento`/`progetto`/`regola` is given with its id, its name
+  (upper or lower case does not matter), the start of the id (at least 4 characters) or `$last`. Rules have the id
+  `strumento/regola` (the list shows its first 8 characters: use the full id, or the name if it is unique).
+- **`$last` works only inside `run`**: it is the last thing created or changed in the same script. Every `exec` is a new
+  process, so `exec ... verdict=$last` always gives an error. In PowerShell it goes in single quotes: `'verdict=$last'`.
+- **Irreversible**: `!verdicts.delete`, `!suppressions.delete`. They do not ask for confirmation: try them first with
+  `--dry-run`, which runs everything and writes nothing.
+- **Windows traps**: PowerShell breaks the quotes passed to a `.cmd`, and cmd.exe interprets `& | < > ^ %` even
+  inside `name=value`. For lists, objects and values with those characters use `--params-file` or a `run` script.
+  The output is UTF-8, but Windows PowerShell 5.1 reads it with the console code page: before capturing it
+  (`$x = ... --json`) `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. A quoted path that ends with
+  `\` (`"C:\a b\"`, from Tab completion) is put right by TCV itself.
+- `scans.run` runs the installed tools: it can take minutes. `untrusted=true` for a downloaded project:
+  it skips the tools that run project code (clippy, phpstan, psalm, rubocop, dotnet, test, mutazioni);
+  eslint then uses TCV's rules instead of the project's configuration. `pyright` and `mutazioni` are off by
+  default and start only when asked for by name (`tools=pyright`, `tools=mutazioni`) or from the settings
+  (`pyright=true`, `mutation=true`); `mutazioni` runs the tests hundreds of times: ask the person first.
+- `scans.run verify_secrets=true` has trufflehog ask the services (GitHub, AWS, Slack...) whether the secrets
+  found still work: it sends them to those services, so ask the person first; with `untrusted=true` it is not
+  done. `images=mia-app:latest` analyzes already built Docker images with `trivy image` (without Docker it says so).
+- **What the security score is worth**: `scores.security_state` of `report.json` (also in `summary.read`,
+  `projects.read`, `projects.verify`, `scans.list`). `full` = every language looked at by the expected engines; `partial` =
+  the number holds only for a part of the code; `none` = cannot be rated, `scores.security` is `null`: it is not zero and it is not
+  «all good», nobody looked at the code. `scores.not_checked` says what is missing (`language`, `files`, `state`,
   `missing`, `reason`: `not_installed`, `failed`, `disabled`, `not_selected`, `rules_not_available`, `mixed`,
-  `no_engine` = TCV non ha un motore per quel linguaggio, `manual_install`). Alla persona riportare il voto con la sua
-  parola («85/100, parziale») e il motivo; se manca uno strumento installabile, proporre `tcv setup` (chiedendo prima).
-  Per una CI che si ferma: `tcv scan --require auto` o `[gate] require = "auto"` (codice 3, copertura incompleta).
-- **Copertura incompleta**: prima di dire alla persona che un progetto è a posto, leggere `coverage_gaps` e
-  `warnings` di `tcv-report/report.json` (in `report.txt` e `report.pdf`: «Avvisi e copertura incompleta»). In
-  `coverage_gaps` ci sono gli strumenti falliti o mancanti, quelli chiesti per nome e non eseguiti (`trivy-immagini`
-  senza Docker) e i file non letti, una riga per causa con l'elenco e cosa fare: sintassi di un Python più nuovo di
-  quello di TCV, file aperti in esclusiva da un altro programma (esclusi da tutti gli strumenti), cartelle senza
-  permesso, percorsi di 260 caratteri o più con `LongPathsEnabled = 0` (li leggono solo gli strumenti interni), file
-  oltre 1 MB e righe oltre 2000 caratteri per `secrets`. In `warnings` anche junction e link simbolici saltati (TCV
-  non li segue). Quando queste righe hanno le due lingue, `by_language.it` e `by_language.en` le danno in italiano e
-  in inglese.
-- `scans.dast`, `scans.fuzz` e `scans.api` fanno girare qualcosa (un container, il codice del progetto,
-  richieste a un'API in funzione): solo quando la persona lo chiede, e per `scans.api` dopo aver chiesto se l'API
-  all'indirizzo e' una sua app in prova. Senza Docker, su Windows o senza Schemathesis rispondono con un errore che
-  dice cosa serve.
-- `tcv status` puo' scrivere su stderr una nota con le soppressioni, i commenti `tcv: ignore` e i verdetti che
-  scadono entro 10 giorni; `verdicts.add expires=AAAA-MM-GG` mette una scadenza a un verdetto.
-- Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
-- `verdicts.auto`, `verdicts.triage`, `findings.ask` e `fixes.propose_ai` mandano codice o dati ad
-  Anthropic e costano: prima `estimate=true`; serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e
-  una credenziale (`ant auth login` o `ANTHROPIC_API_KEY`). Con `--dry-run` non chiamano l'API: dicono solo cosa
-  manderebbero e quanto costerebbe. Il modello predefinito `claude-opus-5-6` richiede la conservazione dei dati
-  per 30 giorni (con zero data retention: `model=claude-opus-5-5`). Un lotto della Batch API in sospeso sta in
-  `tcv-report/claude-batch.json`; le correzioni provate in `tcv-report/correzioni-ai.json`.
-- **Modello locale**: con `[ai] fornitore = "locale"` (o `TCV_AI_FORNITORE=locale`) verdetti e correzioni AI li scrive
-  un modello sul computer (server compatibile con OpenAI, come llama-server; `[ai] indirizzo` e `[ai] modello`,
-  predefiniti `http://127.0.0.1:8091/v1` e `Qwen3.5-9B`): niente esce dal computer, costo zero, niente Batch API,
-  una richiesta alla volta, revisore `locale:<modello>`. Solo indirizzi di questo PC (`[ai] solo_locale = false`
-  per un altro computer, mai con un progetto non fidato). `findings.ask` si rifiuta. TCV non accende il server:
-  se e' spento il comando si ferma con un errore che lo dice.
-- **Verdetti automatici**: per ogni risultato anche la domanda «e' un falso positivo?» (certo, probabile, no);
-  `false_positive` solo con «certo», gli altri `uncertain`. La richiesta porta la fiducia della regola e i verdetti
-  gia' dati sulla stessa regola, in questo progetto e negli altri.
-- `fixes.list rules=clippy` compila il progetto (build.rs e macro girano) e con `rules=opengrep` rifa' la
-  scansione di Opengrep: solo chiesti per nome, e clippy mai con `untrusted=true`. Le correzioni degli strumenti
-  sono provate in una copia (il problema deve sparire, nessuno nuovo); le righe con `tcv: ignore` non si toccano.
-- Strumenti in più senza toccare il codice: un file TOML nella cartella dei plugin di TCV o `[[plugin]]` in
-  `.tcv.toml` (solo progetti fidati), con un comando che scrive SARIF o un JSON semplice. Guida in `PLUGIN.md`.
-- `tools.download` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
-  GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
-- `projects.schedule` (senza `show`) crea un'attività nell'Utilità di pianificazione e `notifications.test` manda un
-  messaggio su Telegram: chiedere prima alla persona. Il giro notturno contatta Telegram solo se la persona l'ha
-  configurato.
-- **Non sono comandi** (serve una persona): installare gli strumenti (`tcv setup`: quelli che servono ai progetti
-  seguiti o a una cartella, con i MB e una domanda sola; `--all` tutti, `--aggiorna` versioni nuove e impronte), guardare
-  `tcv-report/report.html`, usare la finestra (`tcv finestra`) e `tcv scan --watch`, acceso finché non lo si ferma con Ctrl+C.
+  `no_engine` = TCV has no engine for that language, `manual_install`). Give the person the score with its
+  word («85/100, partial») and the reason; if an installable tool is missing, suggest `tcv setup` (asking first).
+  For a CI that stops: `tcv scan --require auto` or `[gate] require = "auto"` (code 3, incomplete coverage).
+- **Incomplete coverage**: before telling the person that a project is all good, read `coverage_gaps` and
+  `warnings` of `tcv-report/report.json` (in `report.txt` and `report.pdf`: «Warnings and incomplete coverage»). In
+  `coverage_gaps` there are the tools that failed or are missing, the ones asked for by name and not run (`trivy-immagini`
+  without Docker) and the files not read, one line per cause with the list and what to do: syntax of a newer Python than
+  TCV's, files opened exclusively by another program (left out by all the tools), folders without
+  permission, paths of 260 characters or more with `LongPathsEnabled = 0` (only the built-in tools read them), files
+  over 1 MB and lines over 2000 characters for `secrets`. In `warnings` also the junctions and symbolic links skipped (TCV
+  does not follow them). When these lines have both languages, `by_language.it` and `by_language.en` give them in Italian and
+  in English.
+- `scans.dast`, `scans.fuzz` and `scans.api` make something run (a container, the project's code,
+  requests to a running API): only when the person asks for it, and for `scans.api` after asking whether the API
+  at that address is an app of theirs under test. Without Docker, on Windows or without Schemathesis they answer with an error that
+  says what is needed.
+- `tcv status` can write on stderr a note with the suppressions, the `tcv: ignore` comments and the verdicts that
+  expire within 10 days; `verdicts.add expires=AAAA-MM-GG` puts an expiry date on a verdict.
+- The ids of the findings are fingerprints of the code: if the flagged code changes, the id changes and the verdict no longer holds.
+- `verdicts.auto`, `verdicts.triage`, `findings.ask` and `fixes.propose_ai` send code or data to
+  Anthropic and cost money: `estimate=true` first; they need the `anthropic` package (`pip install "the-code-verifier[ai]"`) and
+  a credential (`ant auth login` or `ANTHROPIC_API_KEY`). With `--dry-run` they do not call the API: they only say what
+  they would send and how much it would cost. The default model `claude-opus-5-6` requires data to be retained
+  for 30 days (with zero data retention: `model=claude-opus-5-5`). A pending Batch API batch is in
+  `tcv-report/claude-batch.json`; the tested fixes in `tcv-report/correzioni-ai.json`.
+- **Local model**: with `[ai] fornitore = "locale"` (or `TCV_AI_FORNITORE=locale`) AI verdicts and fixes are written by
+  a model on the computer (OpenAI-compatible server, such as llama-server; `[ai] indirizzo` and `[ai] modello`,
+  defaults `http://127.0.0.1:8091/v1` and `Qwen3.5-9B`): nothing leaves the computer, zero cost, no Batch API,
+  one request at a time, reviewer `locale:<modello>`. Only addresses on this PC (`[ai] solo_locale = false`
+  for another computer, never with an untrusted project). `findings.ask` refuses. TCV does not start the server:
+  if it is off the command stops with an error that says so.
+- **Automatic verdicts**: for each finding also the question «is it a false positive?» (certain, probable, no);
+  `false_positive` only with «certain», the others `uncertain`. The request carries the rule's confidence and the verdicts
+  already given on the same rule, in this project and in the others.
+- `fixes.list rules=clippy` compiles the project (build.rs and macros run) and with `rules=opengrep` it repeats the
+  Opengrep scan: only when asked for by name, and clippy never with `untrusted=true`. The tools' fixes
+  are tested in a copy (the problem must disappear, no new one); the lines with `tcv: ignore` are not touched.
+- More tools without touching the code: a TOML file in TCV's plugins folder or `[[plugin]]` in
+  `.tcv.toml` (trusted projects only), with a command that writes SARIF or a simple JSON. Guide in `PLUGIN.md`.
+- `tools.download` downloads programs that TCV then runs: ask the person first. It checks GitHub's digest
+  and there is no need to be an administrator; with `--dry-run` it downloads and checks without installing.
+- `projects.schedule` (without `show`) creates a task in the Task Scheduler and `notifications.test` sends a
+  message on Telegram: ask the person first. The nightly round contacts Telegram only if the person has
+  configured it.
+- **Not commands** (a person is needed): installing the tools (`tcv setup`: the ones needed by the followed
+  projects or by a folder, with the MB and a single question; `--all` all of them, `--aggiorna` new versions and digests), looking at
+  `tcv-report/report.html`, using the window (`tcv finestra`) and `tcv scan --watch`, on until it is stopped with Ctrl+C.
 
-### Domande sui dati (`py`)
+### Questions about the data (`py`)
 
-Per le domande («quali file hanno più problemi di sicurezza?», «quanti nuovi da ieri?») non si scorrono liste: si scrive
-uno script Python e nella conversazione entra solo ciò che stampa. Lo script ha già importato `tcv.leggi`; il
-database è in memoria e in **sola lettura** (solo `select`).
+For questions («which files have the most security problems?», «how many new ones since yesterday?») you do not scroll through lists: you write
+a Python script and only what it prints enters the conversation. The script has already imported `tcv.leggi`; the
+database is in memory and **read-only** (only `select`).
 
 ```python
-# domanda.py
+# question.py
 mostra(sql("select percorso, count(*) as n from risultati where stato = 'active' "
            "and categoria in ('security', 'secret') group by percorso order by n desc limit 5"))
 print(conteggi("gravita"))
 ```
 
-Funzioni: `sql(query, parametri)`, `uno(query)` (il primo valore), `mostra(righe, limite=20)`, `viste()`,
-`risultati(gravita=, strumento=, percorso=, categoria=, solo_attivi=True, limite=)`, `risultato(id)` (con i passi
-del percorso dei dati), `peggiori(n)`, `conteggi(per)`, `file_piu_colpiti(n)`, `regole_piu_frequenti(n)`,
+Functions: `sql(query, parametri)`, `uno(query)` (the first value), `mostra(righe, limite=20)`, `viste()`,
+`risultati(gravita=, strumento=, percorso=, categoria=, solo_attivi=True, limite=)`, `risultato(id)` (with the steps
+of the data path), `peggiori(n)`, `conteggi(per)`, `file_piu_colpiti(n)`, `regole_piu_frequenti(n)`,
 `andamento()`, `verdetti()`.
 
-| Vista | Colonne |
+| View | Columns |
 |---|---|
-| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `epss` (dipendenze: probabilita' di attacco nei prossimi 30 giorni, 0-1, solo con `[dependencies] online`), `kev` (dipendenze: data di ingresso nel catalogo CISA KEV delle vulnerabilita' gia' sfruttate, o null), `prima_vista` (giorno della prima comparsa), `scade_sla` (giorno in cui esce dallo SLA, null se non ha SLA) |
-| `percorsi` | `risultato` (id), `passo` (da 1), `percorso`, `riga`, `testo`: il percorso dei dati esterni fino al punto pericoloso |
-| `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data`, `scade` (data o versione fino a cui vale, o null) |
-| `scansioni` | `id`, `data` (UTC), `versione`, `commit_git`, `sicurezza` e `difetti` (0-100), `attivi`, `soppressi`, `nuovi`, `risolti`, `da_rivedere`, `critici`, `alti`, `medi`, `bassi`, `info` |
-| `strumenti` | gli strumenti dell'ultima scansione: `nome`, `stato` (ok, missing, failed, skipped), `risultati`, `durata_s`, `versione`, `dettaglio` |
+| `risultati` | `id` (fingerprint), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing or null without a comparison), `cwe` (separated by commas), `anche_da` (other tools that report it), `corretto_in` (version with the fix), `pacchetto`, `confidenza`, `priorita` (urgency order of the reports), `note`, `verdetto` (false_positive, confirmed, uncertain or null), `passi` (length of the data path), `epss` (dependencies: probability of an attack in the next 30 days, 0-1, only with `[dependencies] online`), `kev` (dependencies: date of entry into the CISA KEV catalog of already exploited vulnerabilities, or null), `prima_vista` (day it first appeared), `scade_sla` (day it goes past its SLA, null if it has no SLA) |
+| `percorsi` | `risultato` (id), `passo` (from 1), `percorso`, `riga`, `testo`: the path of the external data up to the dangerous spot |
+| `verdetti` | `id` (the finding's), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data`, `scade` (date or version until which it holds, or null) |
+| `scansioni` | `id`, `data` (UTC), `versione`, `commit_git`, `sicurezza` and `difetti` (0-100), `attivi`, `soppressi`, `nuovi`, `risolti`, `da_rivedere`, `critici`, `alti`, `medi`, `bassi`, `info` |
+| `strumenti` | the tools of the last scan: `nome`, `stato` (ok, missing, failed, skipped), `risultati`, `durata_s`, `versione`, `dettaglio` |
 
-## Dove sta lo stato (where the state lives)
+## Where the state lives
 
-La cartella dei dati è il progetto analizzato: `--data <cartella>`, oppure la variabile `TCV_DATA`, altrimenti la
-cartella corrente.
+The data folder is the analyzed project: `--data <folder>`, or the `TCV_DATA` variable, otherwise the
+current folder.
 
-| File nel progetto | Cosa contiene |
+| File in the project | What it contains |
 |---|---|
-| `tcv-report/report.json` | risultati dell'ultima scansione (area `risultati`) |
-| `.tcv-reviews.json` | verdetti (area `verdetti`) |
-| `.tcv-history.jsonl` | una riga per scansione (area `scansioni`) |
-| `.tcv.toml` | impostazioni e soppressioni |
-| `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura; in un repository Git TCV lo mette in `.git/info/exclude`, mai nel `.gitignore`) |
-| `tcv-report/claude-batch.json` | il lotto inviato alla Batch API e non ancora ritirato (`verdicts.auto batch=true`, `verdicts.triage`) |
-| `tcv-report/correzioni-ai.json` | le correzioni di Claude provate e in attesa di conferma (area `correzioni`, `*_ai`) |
-| `tcv-report/report.txt`, `tcv-report/report.pdf` | tutto il report da leggere o stampare, scritti a ogni scansione insieme a `report.json` (`report.write` li riscrive) |
+| `tcv-report/report.json` | findings of the last scan (area `risultati`) |
+| `.tcv-reviews.json` | verdicts (area `verdetti`) |
+| `.tcv-history.jsonl` | one line per scan (area `scansioni`) |
+| `.tcv.toml` | settings and suppressions |
+| `events.jsonl` | event log (last 1000 lines; an old `eventi.jsonl` is converted at the first write; in a Git repository TCV puts it in `.git/info/exclude`, never in the `.gitignore`) |
+| `tcv-report/claude-batch.json` | the batch sent to the Batch API and not yet collected (`verdicts.auto batch=true`, `verdicts.triage`) |
+| `tcv-report/correzioni-ai.json` | Claude's fixes, tested and waiting for confirmation (area `correzioni`, `*_ai`) |
+| `tcv-report/report.txt`, `tcv-report/report.pdf` | the whole report to read or print, written at every scan together with `report.json` (`report.write` rewrites them) |
 
-Questi file sono stato, non codice: non entrano nell'impronta della cache, nei file del progetto ne' fra i cambiati
-di `changed=`/`--changed` (`.tcv.toml` si': e' configurazione). Una scansione parziale (`changed=`, `staged=`,
-`--files`) passa agli strumenti che lo accettano solo quei file e salta quelli che hanno senso solo su tutto il
-progetto (mypy, pyright, tsc, vulture, jscpd, pysa, guida), con il motivo nel loro dettaglio: per farli girare
-chiederli per nome (`--only mypy`) o metterli in `[gate] require`. gitleaks in una parziale guarda i file come sono adesso e, con un riferimento
-(`changed=origin/main`), i commit da li' in poi; la storia intera la guarda la scansione completa.
+These files are state, not code: they do not go into the cache fingerprint, the project's files or the changed ones
+of `changed=`/`--changed` (`.tcv.toml` does: it is configuration). A partial scan (`changed=`, `staged=`,
+`--files`) passes only those files to the tools that accept it and skips the ones that only make sense on the whole
+project (mypy, pyright, tsc, vulture, jscpd, pysa, guida), with the reason in their detail: to have them run
+ask for them by name (`--only mypy`) or put them in `[gate] require`. In a partial scan gitleaks looks at the files as they are now and, with a reference
+(`changed=origin/main`), at the commits from there on; the full history is looked at by the full scan.
 
-Fuori dal progetto, nella cartella cache di TCV (`tcv dottore` dice dove): i risultati riusabili, le versioni dei
-programmi (`versioni.json`), gli import Python (`import-python/`) e le cartelle di lavoro di clippy e mypy
-(`lavoro-strumenti/<strumento>/<progetto>-<impronta>`, tetto 2 GB per clippy e 512 MB per mypy, le meno usate di
-recente si cancellano). `tcv dottore` dice quanto occupano, `tcv dottore --svuota-cache` le cancella. Con
-`--untrusted` o la cache spenta clippy e mypy usano la cartella provvisoria della scansione.
+Outside the project, in TCV's cache folder (`tcv dottore` says where): the reusable findings, the versions of the
+programs (`versioni.json`), the Python imports (`import-python/`) and the working folders of clippy and mypy
+(`lavoro-strumenti/<tool>/<project>-<hash>`, cap 2 GB for clippy and 512 MB for mypy, the least recently
+used are deleted). `tcv dottore` says how much they take up, `tcv dottore --svuota-cache` deletes them. With
+`--untrusted` or the cache off clippy and mypy use the scan's temporary folder.
 
-Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
-`%USERPROFILE%\.the-code-verifier\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
-agli stati di ogni giorno (`storico/`), al giro di ogni notte (`giro.json`, `notte.log`), ai rapporti
-(`rapporti/`, `settimanali/`). Le pagine delle regole (area `regole`) sono dati di TCV, in sola lettura. La
-configurazione delle notifiche è `notifiche.json` nella cartella di TCV (`TCV_HOME`), mai in un progetto, come le
-preferenze della persona (`preferences.json`, la lingua e la vista esperta). Accanto al cruscotto `projects.verify` e
-`projects.dashboard` scrivono `riepilogo.txt` e `riepilogo.pdf` (tutti i progetti, dal più a rischio;
-`data.summary_txt`, `data.summary_pdf`). La cartella di TCV è `%USERPROFILE%\.the-code-verifier` su Windows
-(fuori da AppData, che dentro l'app di Claude è una copia privata), `~/Library/Application Support/THE-CODE-VERIFIER`
-su macOS, `~/.local/share/the-code-verifier` su Linux, oppure `TCV_HOME`; quella di prima della 1.1.3
-(`%LOCALAPPDATA%\THE-CODE-VERIFIER`) TCV la sposta da solo al primo avvio. `tcv dottore` dice dove sta.
+The exception is the list of projects (area `progetti`): it belongs to THE CODE VERIFIER, not to the project, and lives in
+`%USERPROFILE%\.the-code-verifier\progetti\progetti.json` (or `TCV_PROGETTI_DIR`) together with the dashboard, the clones,
+the states of each day (`storico/`), the nightly round (`giro.json`, `notte.log`), the reports
+(`rapporti/`, `settimanali/`). The rule pages (area `regole`) are TCV data, read-only. The
+configuration of the notifications is `notifiche.json` in TCV's folder (`TCV_HOME`), never in a project, like the
+person's preferences (`preferences.json`, the language and the expert view). Next to the dashboard `projects.verify` and
+`projects.dashboard` write `riepilogo.txt` and `riepilogo.pdf` (all the projects, riskiest first;
+`data.summary_txt`, `data.summary_pdf`). TCV's folder is `%USERPROFILE%\.the-code-verifier` on Windows
+(outside AppData, which inside the Claude app is a private copy), `~/Library/Application Support/THE-CODE-VERIFIER`
+on macOS, `~/.local/share/the-code-verifier` on Linux, or `TCV_HOME`; the one from before 1.1.3
+(`%LOCALAPPDATA%\THE-CODE-VERIFIER`) is moved by TCV itself at the first start. `tcv dottore` says where it is.
 
-**Hook di Claude Code** (`settings.install_claude_hook`, o `tcv claude hook install <progetto>`): solo se la persona
-lo chiede. Aggiunge a `<progetto>/.claude/settings.local.json` (con `scope=user` a `~/.claude/settings.json`, tutti
-i progetti) tre gestori in forma exec (il Python di TCV e `src/tcv/claude_hook_avvio.py`), senza toccare gli altri
-hook ne' le altre impostazioni: PreToolUse su Edit|Write|MultiEdit|NotebookEdit prende la linea di base del file
-(salvo un `tcv-report/report.json` piu' recente del file), PostToolUse controlla il file appena modificato con gli
-strumenti veloci e rimanda a Claude solo le falle nuove (file:riga, gravita', regola, cosa fare), Stop ricontrolla i
-file cambiati nella sessione e dice una volta sola le falle di sicurezza >= high rimaste (mai con
-`stop_hook_active`). Ogni controllo ha un tetto di `seconds` secondi (15; Stop quattro volte tanto): oltre lascia
-stare, e un errore di TCV non blocca mai Claude. `settings.remove_claude_hook` toglie solo i gestori di TCV;
-`settings.read` campo `claude_hook` dice dove sono installati, `tcv claude hook status` anche se Python e TCV sono
-ancora dove dicono. Lo stato di una sessione (linee di base, falle gia' dette) sta in `claude-hook/` nella cartella di
-TCV, mai nel progetto; le sessioni ferme da 7 giorni si cancellano.
+**Claude Code hooks** (`settings.install_claude_hook`, or `tcv claude hook install <project>`): only if the person
+asks for it. It adds to `<project>/.claude/settings.local.json` (with `scope=user` to `~/.claude/settings.json`, all
+the projects) three handlers in exec form (TCV's Python and `src/tcv/claude_hook_avvio.py`), without touching the other
+hooks or the other settings: PreToolUse on Edit|Write|MultiEdit|NotebookEdit takes the file's baseline
+(unless there is a `tcv-report/report.json` newer than the file), PostToolUse checks the file just edited with the
+fast tools and sends back to Claude only the new flaws (file:line, severity, rule, what to do), Stop checks again the
+files changed in the session and says once only the security flaws >= high that remain (never with
+`stop_hook_active`). Each check has a cap of `seconds` seconds (15; Stop four times as much): past it, it lets
+go, and a TCV error never blocks Claude. `settings.remove_claude_hook` removes only TCV's handlers;
+`settings.read` field `claude_hook` says where they are installed, `tcv claude hook status` also whether Python and TCV are
+still where they say. The state of a session (baselines, flaws already reported) is in `claude-hook/` in TCV's
+folder, never in the project; sessions idle for 7 days are deleted.
 
-## Scelte di questo programma (choices of this program)
+## Choices of this program
 
-La finestra (`tcv finestra`, in Rust e Slint nella cartella `finestra/`, un eseguibile a parte come permette la 2.19)
-non ha logica sua: ogni bottone lancia un comando del registro con `tcv exec <comando> --json` (le letture con
-`tcv run - --json`, che non taglia), la tabella dei bottoni e' `BUTTONS` in `finestra/src/bottoni.rs`, e non scrive
-file da sola. Ha tre schermate (Controlla con `summary.read`, Problemi, Prompt con `prompt.list` e `prompt.build`
-rifatto a ogni clic) e le impostazioni; la vista esperta (`preferences.change expert=true`) mostra in piu' la tabella
-dei progetti, i filtri e i verdetti, le scelte del progetto, senza togliere niente. Una volta al secondo guarda la firma (misura e ora) di `progetti.json` e dei file di stato di ogni
-progetto (la tabella qui sopra, piu' l'hook Git del progetto scelto) e si rilegge se cambiano: non di tutti i file
-della cartella, perche' la cartella dei dati e' il progetto, con migliaia di file e a volte in rete. Prima di un
-comando non serve rileggere: ogni comando e' un processo nuovo di tcv che legge lo stato dal disco; dopo, la finestra
-rilegge la vista e la firma riparte. Due cose da sapere: la verifica di tutti dalla finestra lancia `projects.verify
-progetto=<id>` un progetto alla volta (per mostrare l'avanzamento e fermarsi dopo quello in corso), quindi lascia un
-evento per progetto invece di uno solo; e per i progetti con i report fuori dalla loro cartella usa come `--data`
-la cartella `data_folder` di `projects.read` (risultati, verdetti, scansioni) e la cartella del progetto per impostazioni
-e correzioni. I verdetti salvati in `dati` valgono alla verifica successiva del progetto. La lingua della finestra e'
-quella di `preferences.read` (campo `in_use`, letto con i progetti e guardato anche lui nella firma):
-`preferences.change` dalle Impostazioni la cambia subito, e i tcv lanciati dai bottoni la seguono da soli perche'
-la finestra non passa `TCV_LANG` (lo passa solo se era nell'ambiente o con `tcv --lang ... finestra`). Misura,
-posizione e «ingrandita» della finestra si ricordano: quando si chiude, se sono cambiate, la finestra lancia
-`preferences.change window={"x":..,"y":..,"width":..,"height":..,"maximized":..}` (pixel dello schermo), e
-all'apertura le rilegge (`tcv finestra` le passa in `TCV_FINESTRA_GEOMETRIA`, se no `preferences.read` campo
-`window`) e le riporta dentro uno schermo che c'e' (`finestra/src/schermo.rs`). Aprire un
-report (PDF, TXT, HTML, cartella) e copiare negli appunti (il prompt, un comando) sono bottoni per una persona; se il
-PDF o il TXT mancano li scrive `report.write` (il riepilogo `projects.dashboard`) e poi si aprono.
-I sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`, `tcv finestra`)
-restano per le persone e la CI (`tcv hook run` e' la verifica che lanciano a ogni commit l'hook di
-`settings.install_hook` e il framework pre-commit: segreti compresi, solo l'area di stage), e quelli che cambiano dati passano dagli stessi comandi del registro. Il controllo
-da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` solo il nome del programma: nessuna
-area di TCV si crea dal terminale su una cartella vuota (i risultati nascono da una scansione). In più: i
-comandi che cambiano le impostazioni rifiutano un `.tcv.toml` che non si legge (va corretto a mano, oppure
-`settings.create overwrite=true`), invece di riscriverlo da capo.
+The window (`tcv finestra`, in Rust and Slint in the `finestra/` folder, a separate executable as 2.19 allows)
+has no logic of its own: each button runs a registry command with `tcv exec <command> --json` (the reads with
+`tcv run - --json`, which does not truncate), the table of the buttons is `BUTTONS` in `finestra/src/bottoni.rs`, and it does not write
+files by itself. It has three screens (Check with `summary.read`, Problems, Prompt with `prompt.list` and `prompt.build`
+redone at every click) and the settings; the expert view (`preferences.change expert=true`) also shows the table
+of projects, the filters and the verdicts, the project's choices, without removing anything. Once a second it looks at the signature (size and time) of `progetti.json` and of the state files of each
+project (the table above, plus the Git hook of the chosen project) and reloads if they change: not of all the files
+in the folder, because the data folder is the project, with thousands of files and sometimes on the network. Before a
+command there is no need to reload: every command is a new tcv process that reads the state from disk; afterwards, the window
+reloads the view and the signature starts again. Two things to know: the verification of all from the window runs `projects.verify
+progetto=<id>` one project at a time (to show the progress and stop after the one in progress), so it leaves one
+event per project instead of a single one; and for the projects with the reports outside their folder it uses as `--data`
+the `data_folder` folder of `projects.read` (findings, verdicts, scans) and the project's folder for settings
+and fixes. The verdicts saved in `dati` take effect at the project's next verification. The window's language is
+the one of `preferences.read` (field `in_use`, read with the projects and looked at too in the signature):
+`preferences.change` from the Settings changes it at once, and the tcv processes started by the buttons follow it by themselves because
+the window does not pass `TCV_LANG` (it passes it only if it was in the environment or with `tcv --lang ... finestra`). Size,
+position and «maximized» of the window are remembered: when it closes, if they have changed, the window runs
+`preferences.change window={"x":..,"y":..,"width":..,"height":..,"maximized":..}` (screen pixels), and
+when it opens it reads them again (`tcv finestra` passes them in `TCV_FINESTRA_GEOMETRIA`, otherwise `preferences.read` field
+`window`) and brings them back inside a screen that is there (`finestra/src/schermo.rs`). Opening a
+report (PDF, TXT, HTML, folder) and copying to the clipboard (the prompt, a command) are buttons for a person; if the
+PDF or the TXT is missing `report.write` writes them (the summary, `projects.dashboard`) and then they are opened.
+The classic subcommands (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`, `tcv finestra`)
+stay for people and for CI (`tcv hook run` is the check run at every commit by the hook of
+`settings.install_hook` and by the pre-commit framework: secrets included, only the staging area), and the ones that change data go through the same registry commands. THE COMMAND's
+check from outside (`conformance/check.py`) finds in `conformance.json` only the program's name: no
+TCV area can be created from the terminal on an empty folder (findings come from a scan). In addition: the
+commands that change the settings refuse a `.tcv.toml` that cannot be read (it must be fixed by hand, or
+`settings.create overwrite=true`), instead of rewriting it from scratch.
 
-`tcv.cmd` e `tcv.sh` usano il Python di `.venv` accanto a loro, poi `TCV_PYTHON`, poi `python`; senza Python 3.11
-o più lo dicono. Non cercano programmi nella cartella corrente (TCV imposta `NoDefaultCurrentDirectoryInExePath`,
-che vale anche per gli strumenti che lancia) e avviano Python con `-P`: si possono lanciare da dentro un progetto
-non fidato. Ogni git lanciato da TCV o dai suoi strumenti ha `core.fsmonitor=false` e `core.hooksPath` vuoto;
-solo `fix --pr` senza `--untrusted` lascia girare gli hook della persona (commit, push, cambio di ramo).
+`tcv.cmd` and `tcv.sh` use the Python of the `.venv` next to them, then `TCV_PYTHON`, then `python`; without Python 3.11
+or later they say so. They do not look for programs in the current folder (TCV sets `NoDefaultCurrentDirectoryInExePath`,
+which also applies to the tools it runs) and they start Python with `-P`: they can be run from inside an untrusted
+project. Every git run by TCV or by its tools has `core.fsmonitor=false` and an empty `core.hooksPath`;
+only `fix --pr` without `--untrusted` lets the person's hooks run (commit, push, branch change).

@@ -1,4 +1,4 @@
-name: Strumenti reali
+name: Real tools
 
 # Installs every external scanner on GitHub's machines and checks that the
 # adapters read their real output (tests/test_real_tools.py). Linux runs when an
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       solo_linux:
-        description: "Solo Linux (senza Windows e macOS)"
+        description: "Linux only (without Windows and macOS)"
         type: boolean
         default: false
 
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
@@ -55,7 +55,7 @@ jobs:
           get phpstan/phpstan 'phpstan.phar' "$HOME/bin/phpstan" &
           get vimeo/psalm 'psalm.phar' "$HOME/bin/psalm" &
           sudo gem install --silent --no-document rubocop brakeman &
-          # tcv: ignore[adhoc-packages] qui si provano apposta le ultime versioni degli scanner
+          # tcv: ignore[adhoc-packages] the latest versions of the scanners are tested here on purpose
           npm install --global --silent eslint &
           python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit flawfinder &
           (sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck shellcheck) &
@@ -64,10 +64,10 @@ jobs:
           for d in "$HOME"/opt/*/bin; do chmod +x "$d"/*; echo "$d" >> "$GITHUB_PATH"; done
           ls "$HOME/bin" "$HOME"/opt
           java -version 2>&1 | head -1; php --version | head -1; ruby --version; dotnet --version
-      - name: Cartella degli strumenti
+      - name: Tools folder
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
-      # Scaricati da TCV (impronta controllata) o messi con npm in una cartella sua; PSScriptAnalyzer gira con pwsh
+      # Downloaded by TCV (digest checked) or put with npm in a folder of its own; PSScriptAnalyzer runs with pwsh
       - run: tcv setup --yes --only actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
       - run: tcv tools
       - name: Real scanners
@@ -75,8 +75,8 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest -q -rsf --tb=short tests/test_real_tools.py 2>&1 | tee result.txt
-      - name: Pericoli trovati e falsi allarmi (con Opengrep, bandit e flow-js)
-        if: always()   # anche se uno scanner qui sopra ha cambiato qualcosa: sono due domande diverse
+      - name: Dangers found and false alarms (with Opengrep, bandit and flow-js)
+        if: always()   # even if a scanner above has changed something: they are two different questions
         shell: bash
         run: |
           set -o pipefail
@@ -94,33 +94,33 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name != 'push' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
-    name: scaricati da TCV (${{ matrix.os }})
+    name: downloaded by TCV (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       TCV_DOWNLOAD_TESTS: "1"
-      # SwiftLint: su Windows vuole la toolchain di Swift, su Ubuntu 26.04 manca libxml2.so.2; si prova su macOS
+      # SwiftLint: on Windows it wants the Swift toolchain, on Ubuntu 26.04 libxml2.so.2 is missing; it is tested on macOS
       TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor,kube-linter,actionlint,lychee,squawk,trufflehog,psscriptanalyzer
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet -e ".[dev]"
-      - name: Cartella degli strumenti
+      - name: Tools folder
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
       - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor,kube-linter,actionlint,lychee,squawk,trufflehog,psscriptanalyzer
       - run: tcv tools
-      - name: Gli strumenti scaricati funzionano
+      - name: The downloaded tools work
         shell: bash
         run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor or kube or actionlint or lychee or squawk or trufflehog or psscriptanalyzer"
 
   setup:
-    # Windows una volta a settimana e a mano (Run workflow), macOS solo a mano: costano 2 e 10 volte i minuti di Linux
+    # Windows once a week and by hand (Run workflow), macOS only by hand: they cost 2 and 10 times the minutes of Linux
     if: github.event_name != 'push' && !inputs.solo_linux
     strategy:
       fail-fast: false
@@ -129,28 +129,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      GH_TOKEN: ${{ github.token }}   # senza, le macchine macOS di GitHub finiscono le richieste anonime all'API
-      # sulle macchine macOS di GitHub non c'e' Go: golangci-lint resta «manca Go», com'e' giusto
+      GH_TOKEN: ${{ github.token }}   # without it, GitHub's macOS machines run out of anonymous API requests
+      # GitHub's macOS machines do not have Go: golangci-lint stays «Go is missing», as it should
       TCV_REAL_TOOLS: ${{ matrix.os == 'windows-latest' && 'bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js' || 'bandit,ruff,mypy,vulture,clippy,cppcheck,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,swiftlint,actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
+          persist-credentials: false   # the token does not stay in the folder for the later steps
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet -e ".[dev]"
-      - name: Cartella degli strumenti
+      - name: Tools folder
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
       - run: tcv setup --yes
-        # un gestore di pacchetti che sbaglia (brakeman con brew) non ferma la prova: decide TCV_REAL_TOOLS
+        # a package manager that fails (brakeman with brew) does not stop the test: TCV_REAL_TOOLS decides
         continue-on-error: true
-      - name: Gli strumenti che il progetto di TCV non chiede
+      - name: The tools TCV's own project does not ask for
         run: tcv setup --yes --only actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
-      - name: Gli altri strumenti provati qui (codice C, C++ e Go, pacchetti Python)
+      - name: The other tools tested here (C, C++ and Go code, Python packages)
         run: tcv setup --yes --only cppcheck,golangci-lint,pip-audit
-        # come sopra: se non si installa lo dice la prova, con TCV_REAL_TOOLS
+        # as above: if it does not install the test says so, with TCV_REAL_TOOLS
         continue-on-error: true
       - name: Tool discovery in a new shell
         shell: pwsh

@@ -1,62 +1,62 @@
-# THE CODE VERIFIER per VS Code
+# THE CODE VERIFIER for VS Code
 
-Mostra gli avvisi di THE CODE VERIFIER (`tcv`) nell'editor: sottolineature e pannello Problemi.
-Ogni avviso porta il codice `<strumento>/<regola>` e, quando TCV lo conosce, il percorso dei dati
-dall'ingresso al punto pericoloso (nelle informazioni collegate).
+Shows THE CODE VERIFIER's (`tcv`) warnings in the editor: underlines and the Problems panel.
+Each warning carries the code `<tool>/<rule>` and, when TCV knows it, the data path
+from the input to the dangerous spot (in the related information).
 
-## Cosa serve
+## What it needs
 
-TCV, in uno di questi modi:
+TCV, in one of these ways:
 
-- `tcv` nel PATH (installato con pip): non serve impostare niente;
-- il repository di TCV scaricato, usato con `tcv.cmd`: l'estensione trova da sola il `tcv.cmd` nel PATH, in
-  `Desktop\THE-CODE-VERIFIER`, in `source\repos\THE-CODE-VERIFIER` o nella cartella scritta nella skill di
-  Claude Code (`tcv claude installa`); altrove, `tcv.comando` = il percorso completo di `tcv.cmd`;
-- un ambiente Python dove TCV è installato: `tcv.comando` = il suo python, `tcv.argomenti` = `["-m", "tcv"]`.
+- `tcv` on the PATH (installed with pip): there is nothing to set;
+- the TCV repository, downloaded and used with `tcv.cmd`: the extension finds `tcv.cmd` by itself on the PATH, in
+  `Desktop\THE-CODE-VERIFIER`, in `source\repos\THE-CODE-VERIFIER` or in the folder written in the Claude Code
+  skill (`tcv claude installa`); elsewhere, `tcv.comando` = the full path of `tcv.cmd`;
+- a Python environment where TCV is installed: `tcv.comando` = its python, `tcv.argomenti` = `["-m", "tcv"]`.
 
-L'estensione avvia i programmi senza shell, apposta, così un nome di file non può mai diventare un comando.
-Per questo `tcv.cmd` non viene eseguito: si fa ciò che fa lui (il python di `.venv` accanto, poi `TCV_PYTHON`,
-poi python dal PATH, con `-P -m tcv.cli` e `PYTHONPATH` verso la sua cartella `src`). Gli altri script `.cmd`,
-`.bat` e `.ps1` non partono. Se TCV non si trova, il messaggio dice dove ha cercato e cosa impostare; il canale
-*THE CODE VERIFIER* scrive quale TCV usa.
+The extension starts programs without a shell, on purpose, so a file name can never become a command.
+That is why `tcv.cmd` is not executed: the extension does what it does (the python of the `.venv` next to it, then `TCV_PYTHON`,
+then python from the PATH, with `-P -m tcv.cli` and `PYTHONPATH` pointing to its `src` folder). Other `.cmd`,
+`.bat` and `.ps1` scripts do not start. If TCV is not found, the message says where it looked and what to set; the
+*THE CODE VERIFIER* channel writes which TCV it uses.
 
-## Installazione a mano
+## Manual installation
 
-1. Nella vista Estensioni: menu `...` → *Installa da VSIX...* → scegli `the-code-verifier-0.1.0.vsix`.
-2. Oppure da terminale: `code --install-extension the-code-verifier-0.1.0.vsix`.
+1. In the Extensions view: `...` menu → *Install from VSIX...* → choose `the-code-verifier-0.1.0.vsix`.
+2. Or from the terminal: `code --install-extension the-code-verifier-0.1.0.vsix`.
 
-## Comandi
+## Commands
 
-- **TCV: verifica il file aperto**: con tutti gli strumenti (o `tcv.strumenti`)
-- **TCV: verifica i file cambiati**: i file non ancora committati (`--changed`), in ogni cartella aperta
-- **TCV: verifica tutto il progetto**: la verifica completa, può durare minuti
-- **TCV: togli gli avvisi**
+- **TCV: verify the open file**: with all the tools (or `tcv.strumenti`)
+- **TCV: verify the changed files**: the files not yet committed (`--changed`), in every open folder
+- **TCV: verify the whole project**: the full verification, it can take minutes
+- **TCV: clear the warnings**
 
-Con `tcv.alSalvataggio` attivo ogni file salvato viene verificato da solo: solo quel file (`--files`) e solo
-gli strumenti veloci, gli stessi dell'hook dei commit, con le regole di Opengrep incluse in TCV (niente
-download): qualche secondo. Un salvataggio nuovo annulla la verifica precedente dello stesso file ancora in corso. Il canale di uscita *THE CODE VERIFIER* mostra
-il comando lanciato e gli errori di TCV.
+With `tcv.alSalvataggio` on, every saved file is verified by itself: only that file (`--files`) and only
+the fast tools, the same as the commit hook, with the Opengrep rules bundled with TCV (no
+downloads): a few seconds. A new save cancels the previous verification of the same file if it is still running. The *THE CODE VERIFIER* output channel shows
+the command that was run and TCV's errors.
 
-## Impostazioni
+## Settings
 
-- `tcv.alSalvataggio` (sì): verifica al salvataggio.
-- `tcv.comando` (`tcv`): il programma da lanciare, il percorso di `tcv.cmd` o quello di un python.
-- `tcv.argomenti` (`[]`): argomenti prima di `scan`, es. `["-m", "tcv"]`.
-- `tcv.strumenti` (vuoto = tutti): gli strumenti dei comandi, passati a `--only`.
-- `tcv.strumentiAlSalvataggio` (vuoto = i veloci): gli strumenti della verifica al salvataggio.
-- `tcv.nonFidato` (no): aggiunge `--untrusted`, cioè nessuno strumento esegue codice del progetto.
-- `tcv.gravitaMinima` (`low`): `critical` e `high` diventano errori, `medium` avvisi, `low` informazioni,
-  `info` suggerimenti.
-- `tcv.barraDiStato` (sì): numero di avvisi nella barra di stato.
+- `tcv.alSalvataggio` (yes): verification on save.
+- `tcv.comando` (`tcv`): the program to run, the path of `tcv.cmd` or that of a python.
+- `tcv.argomenti` (`[]`): arguments before `scan`, e.g. `["-m", "tcv"]`.
+- `tcv.strumenti` (empty = all): the tools of the commands, passed to `--only`.
+- `tcv.strumentiAlSalvataggio` (empty = the fast ones): the tools of the verification on save.
+- `tcv.nonFidato` (no): adds `--untrusted`, that is, no tool runs project code.
+- `tcv.gravitaMinima` (`low`): `critical` and `high` become errors, `medium` warnings, `low` information,
+  `info` hints.
+- `tcv.barraDiStato` (yes): number of warnings in the status bar.
 
-In uno spazio di lavoro che VS Code considera non fidato, TCV gira sempre con `--untrusted` e i valori
-di `tcv.comando`, `tcv.argomenti` e `tcv.nonFidato` scritti nella cartella vengono ignorati.
+In a workspace that VS Code considers untrusted, TCV always runs with `--untrusted` and the values
+of `tcv.comando`, `tcv.argomenti` and `tcv.nonFidato` written in the folder are ignored.
 
-`tcv` si cerca solo nelle cartelle assolute del PATH e nei posti detti sopra (mai nella cartella aperta) e parte
-da una cartella provvisoria, non da quella del progetto: un `tcv.exe` messo nel progetto non parte, e con
-`python -m tcv` i moduli del progetto non vengono importati.
+`tcv` is looked for only in the absolute folders of the PATH and in the places listed above (never in the open folder) and starts
+from a temporary folder, not from the project's: a `tcv.exe` placed in the project does not start, and with
+`python -m tcv` the project's modules are not imported.
 
-## Ricompilare
+## Building it again
 
 ```
 npm ci --ignore-scripts

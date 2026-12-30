@@ -1,7 +1,7 @@
-"""Plugin di esempio per THE CODE VERIFIER: le istruzioni di debug dimenticate nel codice.
+"""Example plugin for THE CODE VERIFIER: the debug statements left in the code.
 
-Legge l'elenco dei file da guardare (--elenco, uno per riga, relativi alla cartella corrente) e scrive i
-risultati nel JSON semplice di TCV (o in SARIF 2.1.0 con --sarif) nel file --uscita. Solo libreria standard.
+Reads the list of files to look at (--elenco, one per line, relative to the current folder) and writes the
+findings in TCV's simple JSON (or in SARIF 2.1.0 with --sarif) to the --uscita file. Standard library only.
 """
 
 from __future__ import annotations
@@ -12,12 +12,12 @@ import re
 from pathlib import Path
 
 REGOLE = [
-    ("breakpoint", re.compile(r"^\s*breakpoint\(\s*\)"), (".py",), "breakpoint() ferma il programma"),
-    ("pdb", re.compile(r"\b(?:i?pdb|pudb)\.set_trace\(\s*\)"), (".py",), "pdb.set_trace() ferma il programma"),
+    ("breakpoint", re.compile(r"^\s*breakpoint\(\s*\)"), (".py",), "breakpoint() stops the program"),
+    ("pdb", re.compile(r"\b(?:i?pdb|pudb)\.set_trace\(\s*\)"), (".py",), "pdb.set_trace() stops the program"),
     ("debugger", re.compile(r"^\s*debugger\s*;?\s*$"), (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"),
-     "debugger; ferma il programma con gli strumenti per sviluppatori aperti"),
+     "debugger; stops the program when the developer tools are open"),
     ("console-log", re.compile(r"^\s*console\.log\("), (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"),
-     "console.log lasciato nel codice"),
+     "console.log left in the code"),
 ]
 GRAVITA = {"breakpoint": "medium", "pdb": "medium", "debugger": "medium", "console-log": "info"}
 
@@ -27,7 +27,7 @@ def cerca(percorsi: list[str]) -> list[dict]:
     for rel in percorsi:
         path = Path(rel)
         if any(p in ("test", "tests") for p in path.parts):
-            continue  # nei collaudi il debug e' normale
+            continue  # in tests debugging is normal
         try:
             righe = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
@@ -53,9 +53,9 @@ def sarif(risultati: list[dict]) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--elenco", required=True, help="file con i percorsi da guardare, uno per riga")
-    ap.add_argument("--uscita", required=True, help="dove scrivere i risultati")
-    ap.add_argument("--sarif", action="store_true", help="scrive SARIF 2.1.0 invece del JSON semplice")
+    ap.add_argument("--elenco", required=True, help="file with the paths to look at, one per line")
+    ap.add_argument("--uscita", required=True, help="where to write the findings")
+    ap.add_argument("--sarif", action="store_true", help="write SARIF 2.1.0 instead of the simple JSON")
     args = ap.parse_args()
     percorsi = [r.strip() for r in Path(args.elenco).read_text(encoding="utf-8").splitlines() if r.strip()]
     risultati = cerca(percorsi)

@@ -1,4 +1,4 @@
 @echo off
-rem Rende THE CODE VERIFIER usabile da Claude Code in ogni sessione (installa la skill).
+rem Makes THE CODE VERIFIER usable by Claude Code in every session (installs the skill).
 call "%~dp0tcv.cmd" claude installa
 pause

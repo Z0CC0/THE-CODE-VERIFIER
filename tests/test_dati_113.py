@@ -417,9 +417,9 @@ def test_uscita_catturata_da_powershell_5_con_le_lettere_giuste(tmp_path, monkey
     lettore = _scrivi(tmp_path / "lettore.py", (
         "import subprocess, sys\n"
         "r = subprocess.run([sys.executable, '-m', 'tcv.cli', 'claude', 'mostra'], capture_output=True)\n"
-        "print('utf8' if '\\u00abVerifica il progetto\\u00bb' in r.stdout.decode('utf-8', 'replace') else 'rotto')\n"))
+        "print('utf8' if '\\u00abVerify the project\\u00bb' in r.stdout.decode('utf-8', 'replace') else 'rotto')\n"))
     script = f"""
-$atteso = [string][char]0xAB + "Verifica il progetto" + [string][char]0xBB
+$atteso = [string][char]0xAB + "Verify the project" + [string][char]0xBB
 $r = @("cp=" + [Console]::OutputEncoding.CodePage)
 $x = & "{py}" -m tcv.cli claude mostra
 $r += "variabile=" + (($x -join "`n").Contains($atteso))

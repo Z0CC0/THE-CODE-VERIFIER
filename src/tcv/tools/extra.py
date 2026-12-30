@@ -1,7 +1,7 @@
 """Additional scanner adapters.
 
 Parsers are covered by unit tests with representative samples and, in the
-"Strumenti reali" workflow, by the real tools (tests/test_real_tools.py).
+"Real tools" workflow, by the real tools (tests/test_real_tools.py).
 """
 
 from __future__ import annotations

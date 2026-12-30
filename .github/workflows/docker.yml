@@ -24,13 +24,13 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false   # il token non resta nella cartella per i passi dopo
-      - name: Nome dell'immagine
+          persist-credentials: false   # the token does not stay in the folder for the later steps
+      - name: Image name
         run: |
           echo "IMG=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/the-code-verifier" >> "$GITHUB_ENV"
           echo "VER=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')" >> "$GITHUB_ENV"
-      - name: Spazio su disco
-        # l'immagine ha Go, .NET, Rust, Java, Swift e Kotlin: sul runner servono i GB che occupano i suoi SDK
+      - name: Disk space
+        # the image has Go, .NET, Rust, Java, Swift and Kotlin: the GB taken up by the runner's own SDKs are needed
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
             /usr/local/share/boost /usr/share/swift "$AGENT_TOOLSDIRECTORY" || true
@@ -38,20 +38,20 @@ jobs:
           df -h /
       - name: Build
         run: DOCKER_BUILDKIT=1 docker build --secret id=github_token,env=GH_TOKEN -t "$IMG:$VER" -t "$IMG:latest" .
-      - name: Tutti gli strumenti ci sono
+      - name: All the tools are there
         run: |
           docker run --rm "$IMG:$VER" tools --json > tools.json
           python3 - <<'EOF'
           import json
           rows = {r["name"]: r["state"] for r in json.load(open("tools.json"))}
-          # pysa: solo su richiesta; trivy-immagini legge le immagini da Docker, che dentro l'immagine non gira
+          # pysa: only on request; trivy-immagini reads the images from Docker, which does not run inside the image
           missing = sorted(n for n, s in rows.items() if s != "ok" and n not in ("pysa", "trivy-immagini"))
           print(json.dumps(rows, indent=1))
-          assert not missing, f"mancano nell'immagine: {missing}"
+          assert not missing, f"missing from the image: {missing}"
           EOF
-      - name: Verifica di questo repository con l'immagine
+      - name: Verification of this repository with the image
         run: docker run --rm -v "$PWD:/progetto" "$IMG:$VER" verifica /progetto --no-installa --top 5
-      - name: Pubblica
+      - name: Publish
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin

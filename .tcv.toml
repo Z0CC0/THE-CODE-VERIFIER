@@ -1,24 +1,24 @@
-# Configurazione di THE CODE VERIFIER per il suo stesso repository.
+# THE CODE VERIFIER's configuration for its own repository.
 
 [scan]
-exclude = ["tests/misura/casi/"]   # codice fatto apposta per misurare TCV: pericoli veri e casi sicuri
+exclude = ["tests/misura/casi/"]   # code made on purpose to measure TCV: real dangers and safe cases
 
 [[suppress]]
 rule = "CKV_GHA_7"
 path = ".github/workflows/real-tools.yml"
-reason = "l'unico input di workflow_dispatch (solo_linux) sceglie su quali sistemi provare, non cambia cio' che si costruisce"
+reason = "the only workflow_dispatch input (solo_linux) chooses which systems to test on, it does not change what is built"
 
 [[suppress]]
 rule = "CKV_DOCKER_2"
 path = "Dockerfile"
-reason = "l'immagine e' uno strumento da terminale che parte e finisce, non un servizio da sorvegliare con HEALTHCHECK"
+reason = "the image is a terminal tool that starts and ends, not a service to watch with HEALTHCHECK"
 
 [[suppress]]
 rule = "CKV_DOCKER_3"
 path = "Dockerfile"
-reason = "l'immagine scrive il report nella cartella montata (/progetto): con un utente fisso fallirebbe sui permessi; chi vuole un utente non root usa docker run --user"
+reason = "the image writes the report in the mounted folder (/progetto): with a fixed user it would fail on permissions; whoever wants a non-root user uses docker run --user"
 
 [[suppress]]
 rule = "unused-method"
 path = "src/tcv/prove/traduci_js.py"
-reason = "i metodi _s_* e _x_* si chiamano dal nome del pezzo di codice da tradurre (getattr in Traduttore): sono tutti usati"
+reason = "the _s_* and _x_* methods are called from the name of the piece of code to translate (getattr in Traduttore): they are all used"

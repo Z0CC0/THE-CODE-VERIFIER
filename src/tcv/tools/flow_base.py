@@ -103,7 +103,13 @@ class Value:
 
 
 def join(values: Iterable[Value]) -> Value:
-    values = list(values)
+    values = [v for v in values if v.labels or v.cls or v.sql or v.html or v.items or v.keys or v.parte or v.fields is not None]
+    if not values:
+        return Value()
+    if len(values) == 1:   # il caso di quasi sempre: una copia
+        v = values[0]
+        return Value(dict(v.labels), v.cls, v.sql, v.items or None, v.keys, None if v.fields is None else dict(v.fields),
+                     v.html, v.parte)
     out = Value()
     for v in values:
         for origin, (clean, trace) in v.labels.items():
@@ -183,6 +189,7 @@ class Function:
     outer: str | None
     summary: Summary = field(default_factory=Summary)
     valori: dict[str, list[ast.expr | None]] | None = None  # name -> what the function assigns to it (letto se serve)
+    riga_di_comando: set[str] | None = None   # vedi _riga_di_comando (letta una volta sola)
 
     @property
     def params(self) -> list[str]:
@@ -199,6 +206,7 @@ class Module:
     imports: dict[str, str] = field(default_factory=dict)
     texts: dict[str, str] = field(default_factory=dict)  # constant strings of the module
     valori: dict[str, list[ast.expr]] = field(default_factory=dict)  # top level: everything a name is assigned
+    chiamate: list[ast.Call] = field(default_factory=list)  # le chiamate con almeno un valore, in tutto il file
 
 
 @dataclass
@@ -207,6 +215,7 @@ class Class:
     module: Module
     bases: list[ast.expr]
     node: ast.ClassDef | None = None
+    valori: dict[str, list[ast.expr | None]] | None = None   # nome -> cio' che gli si assegna nel corpo (letto se serve)
 
 
 def _shape(v: Value):
@@ -251,6 +260,25 @@ def _bound(bound: dict[str, Value], name: str) -> Value | None:
     return v
 
 
+_FOGLIE = {ast.Constant, ast.Name, ast.Load, ast.Store, ast.Del, ast.Pass, ast.alias}   # sotto non hanno niente da leggere
+
+
+def nodi(radice: ast.AST) -> list[ast.AST]:
+    """Il nodo e tutti quelli sotto, nell'ordine di ast.walk: gli alberi interi si percorrono spesso, e cosi' costa la
+    meta'."""
+    out = [radice]
+    for n in out:   # la lista cresce mentre la si legge
+        if type(n) in _FOGLIE:
+            continue
+        for campo in n._fields:
+            x = getattr(n, campo, None)
+            if isinstance(x, list):
+                out.extend([y for y in x if isinstance(y, ast.AST)])
+            elif isinstance(x, ast.AST):
+                out.append(x)
+    return out
+
+
 def _riga_di_comando(fn: ast.AST) -> set[str]:
     """I parametri che stanno al posto di sys.argv: `def main(argv=None)` con `argv = sys.argv[1:] if argv is None else
     argv`, `argv or sys.argv[1:]`, `parser.parse_args(argv)`. Chi li riempie da' una riga di comando al programma: aprire
@@ -259,11 +287,11 @@ def _riga_di_comando(fn: ast.AST) -> set[str]:
     vuoti = {a.arg for a, d in zip(reversed([*args.posonlyargs, *args.args]), reversed(args.defaults), strict=False)
              if isinstance(d, ast.Constant) and d.value is None}
 
-    def parla(nodi: list[ast.AST], cosa: str) -> bool:
-        return any(_dotted(x) == cosa for n in nodi for x in ast.walk(n) if isinstance(x, (ast.Name, ast.Attribute)))
+    def parla(dove: list[ast.AST], cosa: str) -> bool:
+        return any(_dotted(x) == cosa for n in dove for x in nodi(n) if isinstance(x, (ast.Name, ast.Attribute)))
 
     out = set()
-    for n in ast.walk(fn) if vuoti else ():
+    for n in nodi(fn) if vuoti else ():
         if isinstance(n, ast.IfExp):
             nome, dove = n.test, [n.body, n.orelse]
         elif isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or):
@@ -317,7 +345,7 @@ def _merge_env(envs: list[Env | None]) -> Env | None:
     out = merge_envs(envs, join)
     if out is not None:  # `link.url` controllato su una strada sola: sulle altre vale ancora il valore di prima
         vive = [e for e in envs if e is not None]
-        for n in [n for n in out if not n.isidentifier() and any(n not in e for e in vive)]:
+        for n in [] if len(vive) == 1 else [n for n in out if not n.isidentifier() and any(n not in e for e in vive)]:
             del out[n]
     return out
 

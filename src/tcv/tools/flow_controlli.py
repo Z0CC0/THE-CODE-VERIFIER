@@ -35,6 +35,7 @@ from tcv.tools.flow_base import (
     _safe_with,
     espressione,
     join,
+    nodi,
 )
 from tcv.tools.flow_deboli import (
     CON_BARRA,
@@ -109,8 +110,8 @@ def assegnati(radice: ast.AST, corpo: list[ast.stmt], a_fondo: bool) -> dict[str
         elif isinstance(bersaglio, ast.Starred):
             segna(bersaglio.value, None)
 
-    nodi = ast.walk(radice) if a_fondo else iter(corpo)
-    for n in nodi:
+    tutti = nodi(radice) if a_fondo else corpo
+    for n in tutti:
         if isinstance(n, ast.Assign):
             for b in n.targets:
                 segna(b, n.value)
@@ -172,15 +173,18 @@ class Controlli:
             if nome in self.fn.valori:
                 return self.fn.valori[nome], mod
         for _ in range(4):
-            if not mod.valori:
-                mod.valori = {**assegnati(mod.tree, mod.tree.body, False), "": [None]}
-            if nome in mod.valori:
-                return mod.valori[nome], mod
+            if nome in (valori := self._del_modulo(mod)):
+                return valori[nome], mod
             testa, _, coda = self.an.canonical(mod.imports.get(nome, "")).rpartition(".")
             if testa not in self.an.modules:
                 break
             mod, nome = self.an.modules[testa], coda
         return [], mod
+
+    def _del_modulo(self, mod: Module) -> dict[str, list[ast.expr | None]]:
+        if not mod.valori:
+            mod.valori = {**assegnati(mod.tree, mod.tree.body, False), "": [None]}
+        return mod.valori
 
     def valore_di(self, e: ast.expr, mod: Module | None = None, passi: int = 0) -> tuple[ast.expr, Module]:
         """L'espressione che sta dietro a un nome assegnato una volta sola (se no il nome stesso)."""
@@ -205,11 +209,13 @@ class Controlli:
             pieno = self.an.canonical(mod.imports.get(e.value.id, f"{mod.name}.{e.value.id}"))
             if pieno in self.an.modules:
                 altro = self.an.modules[pieno]
-                return assegnati(altro.tree, altro.tree.body, False).get(e.attr, []), altro
+                return self._del_modulo(altro).get(e.attr, []), altro
             classe = self.an.classes.get(pieno)
         if classe is None or classe.node is None:
             return [], mod
-        return assegnati(classe.node, classe.node.body, False).get(e.attr, []), classe.module
+        if classe.valori is None:
+            classe.valori = assegnati(classe.node, classe.node.body, False)
+        return classe.valori.get(e.attr, []), classe.module
 
     def testo_di(self, e: ast.expr | None, mod: Module | None = None, passi: int = 0) -> str | None:
         """Il testo di un'espressione scritta tutta nel codice; None se non si conosce."""
@@ -457,8 +463,9 @@ class Controlli:
         both: Prove = {}  # every part holds: what each one proves
         some: list[Prove] = []  # one holds: what all prove
         for v in test.values:
-            both = insieme(both, self.guards(v, mixed)[0 if conj else 1])
-            some.append(self.guards(v, True)[1 if conj else 0])
+            prove = self.guards(v, mixed)
+            both = insieme(both, prove[0 if conj else 1])
+            some.append((prove if mixed else self.guards(v, True))[1 if conj else 0])
         either = una_delle(some)
         return (both, either) if conj else (either, both)
 

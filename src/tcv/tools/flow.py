@@ -83,6 +83,7 @@ from tcv.tools.flow_base import (
     _unquoted,
     anchored_chars,
     join,
+    nodi,
 )
 from tcv.tools.flow_controlli import NIENTE, Controlli, luogo
 from tcv.tools.flow_deboli import (
@@ -274,6 +275,7 @@ class Analysis:
         self.reads: dict[str, set[tuple]] = {}             # unit -> facts it used
         self.unreadable: list[str] = []
         self.too_deep: set[str] = set()
+        self.testi: dict[str, tuple[bool, bool]] = {}      # testo scritto nel codice -> sembra SQL, sembra HTML
         self._suffix: dict[str, list[str]] = {}
         self._models: dict[str, dict | None] = {}
         for path, text in sources.items():
@@ -326,8 +328,12 @@ class Analysis:
         self._definitions(mod)
 
     def _imports(self, mod: Module) -> None:
-        for node in ast.walk(mod.tree):
-            if isinstance(node, ast.Import):
+        """Gli import del file. L'albero si percorre una volta sola: qui si mettono da parte anche le chiamate."""
+        for node in nodi(mod.tree):
+            if isinstance(node, ast.Call):
+                if node.args:
+                    mod.chiamate.append(node)
+            elif isinstance(node, ast.Import):
                 for a in node.names:
                     target = a.name if a.asname else a.name.split(".")[0]
                     mod.imports[a.asname or target] = self._find_module(target, mod) or target
@@ -431,9 +437,7 @@ class Analysis:
     def _registrate(self, mod: Module) -> None:
         """`app.router.add_get("/x", pagina)`, `path("doc/<path:nome>", vista)`, `Depends(leggi)`: chi riceve i dati
         della richiesta senza un decoratore sopra."""
-        for n in ast.walk(mod.tree):
-            if not isinstance(n, ast.Call) or not n.args:
-                continue
+        for n in mod.chiamate:
             nome = _call_name(n)
             if nome in ("Depends", "Security"):
                 self.richieste |= self._funzioni_nominate(n.args[0], mod)
@@ -652,6 +656,7 @@ class Walker(Controlli):
         self.loops: list[list[Env]] = []
         self.global_names: set[str] = set()
         self.reads: set[tuple] = set()
+        self.risolti: dict[str, str] = {}     # nome scritto qui -> nome per intero
         self.html_return = ""  # la funzione risponde a una pagina: "testo" se lo e' solo cio' che ha dei tag, "tutto"
         self.prepara()
 
@@ -700,7 +705,9 @@ class Walker(Controlli):
                                          self.an._constrained(default, self.mod) if isinstance(default, ast.Call) else None)
             if injected:
                 self._dipendenza(a, default, env)
-        for nome in _riga_di_comando(fn.node):
+        if fn.riga_di_comando is None:
+            fn.riga_di_comando = _riga_di_comando(fn.node)
+        for nome in fn.riga_di_comando:
             env[nome] = env[nome].cleaned(NON_DA_QUI)
         if [a.arg for a in args.args[:2]] == ["event", "context"]:   # AWS Lambda dietro un API Gateway
             env["event"].fields = {k: self.source("web", M_("richiesta web ({codice})", codice=f"event.{k}"), fn.node)
@@ -1020,7 +1027,10 @@ class Walker(Controlli):
     def _e_constant(self, e: ast.Constant, env: Env) -> Value:
         if not isinstance(e.value, str):
             return Value()
-        return Value(sql=bool(SQL_TEXT.search(e.value)), html=bool(TAG.search(e.value)))
+        visto = self.an.testi.get(e.value)
+        if visto is None:
+            visto = self.an.testi[e.value] = bool(SQL_TEXT.search(e.value)), bool(TAG.search(e.value))
+        return Value(sql=visto[0], html=visto[1])
 
     def _e_joined(self, e: ast.JoinedStr, env: Env) -> Value:
         return self.composto(self.pezzi(e, env), e)
@@ -1200,6 +1210,11 @@ class Walker(Controlli):
         head, _, rest = name.partition(".")
         if head in env:
             return None
+        if name not in self.risolti:
+            self.risolti[name] = self._nome_intero(name, head, rest)
+        return self.risolti[name]
+
+    def _nome_intero(self, name: str, head: str, rest: str) -> str:
         scope = self.scope
         while scope != self.mod.name and scope:  # functions defined inside functions
             if f"{scope}.{name}" in self.an.functions:

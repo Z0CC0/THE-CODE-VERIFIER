@@ -284,9 +284,9 @@ class ControlliJS:
     def _dentro_chiamata(self, node: Node, env: Env) -> tuple[list | None, bool]:
         """L'espressione controllata dentro `String(x)`, `x.trim()`, `path.resolve(BASE, x)`; e se il percorso si risolve."""
         callee, args = node[2], node[3]
-        if callee and callee[0] == "mem" and callee[3] in NEUTRI and (callee[3] != "normalize" or not args or _root(callee) != "path"):
-            if self.callee_name(callee, env) not in RISOLVONO:
-                return [callee[2]], False
+        if callee and callee[0] == "mem" and callee[3] in NEUTRI \
+                and (callee[3] != "normalize" or not args or _root(callee) != "path") and self.callee_name(callee, env) not in RISOLVONO:
+            return [callee[2]], False
         nome = self.callee_name(callee, env) or ""
         if nome in ("String", "decodeURIComponent", "decodeURI") and args:
             return [args[0]], False

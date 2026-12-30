@@ -51,6 +51,7 @@ from tcv.tools import flow_operazioni as op
 from tcv.tools.base import Tool
 from tcv.tools.flow_base import (
     ALL,
+    ALTRI,
     SQL_TEXT,
     TAG,
     Class,
@@ -1726,6 +1727,7 @@ def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None,
     a = fn.node.args
     names = [x.arg for x in (*a.posonlyargs, *a.args)]
     bound: dict[str, Value] = {}
+    resto: dict[str, Value] = {}
 
     def add(targets: list[str], v: Value) -> None:
         for t in targets:
@@ -1739,9 +1741,17 @@ def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None,
         add(targets or ([a.vararg.arg] if a.vararg else []), v)
     for k, v in kwargs.items():
         if k is None:
-            add([p for p in fn.params if p not in bound], v)
-        else:
-            add([k] if k in fn.params else [a.kwarg.arg] if a.kwarg else [], v)
+            for p in [p for p in fn.params if p not in bound]:
+                add([p], _field(v, p))
+            add([a.kwarg.arg] if a.kwarg else [], v)
+        elif k in fn.params:
+            add([k], v)
+        elif a.kwarg:
+            resto[k] = v
+    if resto and a.kwarg:   # i nomi scritti nella chiamata: `**altro` non ne ha di piu', se non arriva anche un `**dati`
+        nome, chiuso = a.kwarg.arg, {} if None in kwargs else {ALTRI: Value()}
+        intero = join([bound.get(nome) or Value(), *resto.values()])
+        bound[nome] = replace(intero, cls=None, items=None, fields={**resto, **chiuso})
     return bound
 
 

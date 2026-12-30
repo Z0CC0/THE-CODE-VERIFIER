@@ -24,6 +24,7 @@ KINDS = ("shell", "code", "template", "deserialization", "sql", "path", "url", "
 
 
 ALL = frozenset(KINDS)
+ALTRI = "*"     # fra le chiavi di un dizionario: cio' che c'e' sotto tutte le altre
 SQL_TEXT = re.compile(r"\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|drop\s+table|create\s+table"
                       r"|alter\s+table|where\s.+=|pragma)\b", re.IGNORECASE | re.DOTALL)
 
@@ -221,8 +222,8 @@ def _key(e: ast.expr | None) -> str | None:
 def _field(v: Value, key: str) -> Value:
     """`d["key"]`: the value stored under that key if known; for a parameter, a label of its own (`p[key]`), so
     that the caller can pass the value of that key only."""
-    if v.fields is not None and key in v.fields:
-        return v.fields[key]
+    if v.fields is not None and (key in v.fields or key and ALTRI in v.fields):
+        return v.fields[key if key in v.fields else ALTRI]
     if not key:   # l'oggetto prima che gli si cambiasse un campo: qui non gliene e' stato cambiato nessuno
         return replace(v, fields=None)
     if any(isinstance(o, Param) for o in v.labels):
@@ -244,9 +245,9 @@ def _bound(bound: dict[str, Value], name: str) -> Value | None:
     if v is None or not rest:
         return v
     for key in re.findall(r"([^\[\]]*)\]", rest):
-        if v.fields is None or key not in v.fields:
+        if v.fields is None or not (key in v.fields or ALTRI in v.fields):
             break
-        v = v.fields[key]
+        v = v.fields[key if key in v.fields else ALTRI]
     return v
 
 

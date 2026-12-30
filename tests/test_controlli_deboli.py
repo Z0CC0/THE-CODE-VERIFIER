@@ -316,6 +316,18 @@ def test_un_campo_sporco_non_sporca_gli_altri(righe, trova):
     assert _tipi(trovati) == (["path"] if trova else [])
 
 
+@pytest.mark.parametrize(("chiamata", "trova"), [
+    ("crea('a', titolo=v)", False), ("crea('a', titolo='b', percorso=v)", True), ("crea('a', **{'percorso': v})", True),
+    ("crea('a', **json.loads(v))", True), ("crea('a', titolo=v, **request.args)", True), ("crea(v)", False),
+])
+def test_i_nomi_passati_con_due_asterischi(chiamata, trova):
+    """`def crea(nome, **altro): Scheda(**altro)`: arriva a `percorso` solo cio' che qualcuno chiama `percorso`."""
+    testa = TESTA.replace("@app.route", "class Scheda:\n    def __init__(self, titolo='', percorso=None):\n"
+                          "        self.testo = open(percorso).read() if percorso else titolo\n\n"
+                          "def crea(nome, **altro):\n    altro.pop('data', None)\n    return Scheda(**altro)\n\n@app.route")
+    assert _tipi(_flow(chiamata, testa)) == (["path"] if trova else [])
+
+
 def test_dizionari_uno_dentro_l_altro_in_un_ciclo():
     """Un'espressione letta pezzo per pezzo mette il risultato di prima dentro quello nuovo: il tempo non deve raddoppiare a
     ogni giro (qui non finiva), e il dato di fuori in fondo si vede ancora."""

@@ -124,7 +124,25 @@ def _join_fields(known: list[Value]) -> dict[str, Value] | None:
     if all(v.fields is None for v in known):
         return None
     names = {k for v in known for k in (v.fields or {})}
-    return {k: join([_field(v, k) for v in known]) for k in names}
+    return {k: _join_dentro([_field(v, k) for v in known]) for k in names}
+
+
+def _piano(v: Value, piani: int = 4) -> Value:
+    """Il valore con al massimo `piani` dizionari uno dentro l'altro: `lhs = {"op": op, "lhs": lhs}` in un ciclo ne
+    aggiunge uno a ogni giro, e il tempo raddoppiava ogni volta. Piu' in fondo restano le origini, non le chiavi."""
+    if v.fields is None:
+        return v
+    if piani <= 1:
+        return replace(v, fields=None)
+    dentro = {k: _piano(x, piani - 1) for k, x in v.fields.items()}
+    return v if all(dentro[k] is x for k, x in v.fields.items()) else replace(v, fields=dentro)
+
+
+def _join_dentro(values: list[Value]) -> Value:
+    """`join` di pezzi dentro altri valori: se sono tutti lo stesso oggetto non c'e' niente da unire (ne' da copiare, e i
+    dizionari dentro altri dizionari a ogni passaggio si ricopiavano per intero)."""
+    primo = values[0]
+    return primo if all(v is primo for v in values) else join(values)
 
 
 def _join_shapes(known: list[Value]) -> tuple[tuple[Value, ...] | None, Value | None]:
@@ -133,8 +151,8 @@ def _join_shapes(known: list[Value]) -> tuple[tuple[Value, ...] | None, Value | 
         return None, None
     items = None
     if all(v.items and len(v.items) == len(known[0].items or ()) for v in known):
-        items = tuple(join(x) for x in zip(*(v.items or () for v in known), strict=True))
-    keys = join(v.keys for v in known if v.keys) if all(v.keys for v in known) else None
+        items = tuple(_join_dentro(list(x)) for x in zip(*(v.items or () for v in known), strict=True))
+    keys = _join_dentro([v.keys for v in known if v.keys]) if all(v.keys for v in known) else None
     return items, keys
 
 

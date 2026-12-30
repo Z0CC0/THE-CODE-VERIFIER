@@ -66,7 +66,10 @@ def resto(prove: frozenset, da: int) -> frozenset:
 
 
 def _intero(prove: frozenset) -> bool:
-    prima, dopo = ([int(p[len(s):]) for p in prove if isinstance(p, str) and p.startswith(s)] for s in ("comincia:", "resto:"))
+    segni = [p for p in prove if isinstance(p, str) and ":" in p]
+    if len(segni) < 2:
+        return False
+    prima, dopo = ([int(p[len(s):]) for p in segni if p.startswith(s)] for s in ("comincia:", "resto:"))
     return bool(prima and dopo) and max(prima) >= min(dopo)
 
 

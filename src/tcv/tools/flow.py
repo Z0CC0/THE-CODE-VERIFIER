@@ -59,6 +59,7 @@ from tcv.tools.flow_base import (
     _key,
     _left_by_sub,
     _merge_env,
+    _piano,
     _riga_di_comando,
     _safe_with,
     _shape,
@@ -917,7 +918,7 @@ class Walker(Controlli):
             # d["key"] = v in a dict written in the code, or in a dict received as parameter
             new = join([Value(old.labels, sql=old.sql), Value(v.labels, sql=v.sql)])
             new.cls, new.keys, new.fields = old.cls, old.keys, {**(old.fields or {}), key or "": v}
-            self.assign(target.value, new, env)
+            self.assign(target.value, _piano(new), env)
             return
         self.absorb(target.value, v, env, self.eval(target.slice, env))
 
@@ -1119,7 +1120,7 @@ class Walker(Controlli):
         v.keys = join([*(self.eval(k, env).plain() for k in e.keys if k), *(x.keys or Value(x.labels) for x in spread)])
         if all(_key(k) is not None for k in e.keys):
             v.fields = {_key(k) or "": x for k, x in zip(e.keys, values, strict=True)}
-        return v
+        return _piano(v)
 
     def _e_comprehension(self, e, env: Env) -> Value:
         inner = dict(env)

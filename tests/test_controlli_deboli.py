@@ -283,6 +283,16 @@ def test_il_contenuto_di_un_file_non_e_il_suo_nome():
     assert _tipi(flow.analyze({"app.py": codice.format("p.name")})[0]) == ["shell"]
 
 
+def test_dizionari_uno_dentro_l_altro_in_un_ciclo():
+    """Un'espressione letta pezzo per pezzo mette il risultato di prima dentro quello nuovo: il tempo non deve raddoppiare a
+    ogni giro (qui non finiva), e il dato di fuori in fondo si vede ancora."""
+    giro = "".join(f"        while 'o{n}' in v:\n            a = {{'op': 'o{n}', 'lhs': a, 'rhs': a}}\n" for n in range(6))
+    codice = ("import os\nfrom flask import Flask, request\napp = Flask(__name__)\n@app.get('/x')\ndef x():\n"
+              f"    v = request.args['v']\n    a = {{'nome': v}}\n    for _ in range(9):\n{giro}    os.system('git tag ' + {{}})\n")
+    for usato in ("a['nome']", "a['lhs']['lhs']['nome']", "str(a)"):
+        assert _tipi(flow.analyze({"app.py": codice.replace("{}", usato)})[0]) == ["shell"], usato
+
+
 def test_server_di_python_derivato(tmp_path):
     """class Server(ThreadingHTTPServer): anche in un altro file, anche con l'indirizzo scritto nel suo __init__."""
     from tcv.tools.ascolto import Ascolti

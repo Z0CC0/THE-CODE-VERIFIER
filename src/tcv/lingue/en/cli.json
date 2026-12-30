@@ -462,5 +462,11 @@
   "Dettagli in {file}. Saltare una volta: git commit --no-verify": "Details in {file}. To skip once: git commit --no-verify",
   "\nScarico {strumento} da {fonte} ...": "\nDownloading {strumento} from {fonte} ...",
   "Installare {strumento} con {gestore} ({pacchetto})?": "Install {strumento} with {gestore} ({pacchetto})?",
-  "{domanda} [s/N] ": "{domanda} [y/N] "
+  "{domanda} [s/N] ": "{domanda} [y/N] ",
+  "STRUMENTI": "TOOLS",
+  "RIF_O_FILE": "REF_OR_FILE",
+  "RIF": "REF",
+  "ELENCO": "LIST",
+  "NOMI": "NAMES",
+  "MINUTI": "MINUTES"
 }

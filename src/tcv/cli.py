@@ -1188,20 +1188,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help=tr("esci con codice 3 se uno strumento non riesce a girare"))
     s.add_argument("--fail-on-sla", action="store_true",
                    help=tr("esci con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla] in .tcv.toml)"))
-    s.add_argument("--require", metavar="STRUMENTI",
+    s.add_argument("--require", metavar=tr("STRUMENTI"),
                    help=tr("esci con codice 3 se uno di questi strumenti (separati da virgola) non gira davvero: "
                         "mancante, fallito o saltato; auto = i motori di sicurezza previsti per i linguaggi del "
                         "progetto"))
-    s.add_argument("--config-base", metavar="RIF_O_FILE",
+    s.add_argument("--config-base", metavar=tr("RIF_O_FILE"),
                    help=tr("con --untrusted: la configurazione, i commenti tcv: ignore e i verdetti validi vengono da "
                         "questo riferimento git (es. il ramo di destinazione) o da questo file .tcv.toml"))
     which = s.add_mutually_exclusive_group()
-    which.add_argument("--changed", nargs="?", const="HEAD", metavar="RIF",
+    which.add_argument("--changed", nargs="?", const="HEAD", metavar=tr("RIF"),
                        help=tr("solo i file cambiati: senza valore le modifiche non ancora committate, con un ramo o "
                             "un commit (es. origin/main) tutto cio' che e' cambiato da li'"))
     which.add_argument("--staged", action="store_true",
                        help=tr("solo i file nell'area di stage (quelli del prossimo commit)"))
-    which.add_argument("--files", metavar="ELENCO",
+    which.add_argument("--files", metavar=tr("ELENCO"),
                        help=tr("solo questi file: separati da virgola, oppure @file con un percorso per riga"))
     s.add_argument("--untrusted", action="store_true",
                    help=tr("progetto non fidato: non esegue strumenti che lanciano codice del progetto; configurazione, "
@@ -1210,7 +1210,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--verifica-segreti", action="store_true",
                    help=tr("trufflehog chiede ai servizi se i segreti trovati funzionano ancora (manda loro i "
                         "segreti; mai con --untrusted)"))
-    s.add_argument("--immagini", metavar="NOMI",
+    s.add_argument("--immagini", metavar=tr("NOMI"),
                    help=tr("immagini Docker gia' costruite da analizzare con trivy image, separate da virgola "
                         "(serve Docker)"))
     cache = s.add_mutually_exclusive_group()
@@ -1449,7 +1449,7 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--nuovi", action="store_true", help=tr("solo i risultati nuovi rispetto alla scansione prima"))
     rv.add_argument("--batch", action="store_true",
                     help=tr("Batch API: meta' prezzo, risposte entro 24 ore (rilanciare il comando per ritirarle)"))
-    rv.add_argument("--attendi", type=int, default=0, metavar="MINUTI",
+    rv.add_argument("--attendi", type=int, default=0, metavar=tr("MINUTI"),
                     help=tr("con --batch: minuti massimi da aspettare le risposte"))
     rv.add_argument("--model", help=tr("modello Claude (default claude-opus-5-6)"))
     rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"],

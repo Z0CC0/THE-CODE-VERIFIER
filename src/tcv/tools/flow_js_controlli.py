@@ -587,7 +587,7 @@ class ControlliJS:
         if isinstance(node, list):
             if len(node) > 2 and node[0] == "id":
                 return self.urls.get(node[2], ((), None))[1] == "ip"
-            return any(self._e_ip(x, env) for x in node[2:])
+            return any(self._e_ip(x, env) for x in node)
         return False
 
     def _guards_ip(self, node: Node, env: Env) -> tuple[Prove, Prove]:

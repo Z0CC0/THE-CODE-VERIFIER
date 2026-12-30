@@ -42,6 +42,7 @@ from tcv.tools.flow_base import (
 )
 from tcv.tools.flow_deboli import (
     FORZATO,
+    PROTOCOLLO,
     SOLO_TESTO,
     Debole,
     comuni,
@@ -112,6 +113,7 @@ from tcv.tools.flow_js_operazioni import (
     SVELTE_FILE,
     OperazioniJS,
 )
+from tcv.tools.flow_testi import NIENTE
 
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
 JS_EXT = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
@@ -124,6 +126,9 @@ MAX_ROUNDS = 12
 MAX_SECONDS = 240        # analysis time; past it the results found so far are kept
 MAX_INLINE = 8           # nested functions walked inside the function that contains them
 MAX_UNIT_STEPS = 200_000  # statements walked for one function (nested ones included) before giving up on it
+
+_DOPO_IL_SITO = frozenset({"url", "redirect", "external", PROTOCOLLO})     # cio' che sta dopo il sito non lo cambia
+
 
 class TooLong(Exception):
     """One function asked for too much work (or the time is over): its summary stays as it was."""
@@ -905,7 +910,7 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
         if owner.ctor and key:
             self.an.merge_into(self.an.attrs, (owner.ctor, f"static:{key}"), v, ("attr", owner.ctor, f"static:{key}"))
             return
-        self.absorb(obj, v, env, key)
+        self.absorb(obj, v.cleaned(_DOPO_IL_SITO) if key in ("pathname", "search", "hash") else v, env, key)
 
     def _assegna_export(self, obj: Node, key: str | None, dotted: str | None, v: Value, env: Env) -> bool:
         """module.exports = ..., module.exports.x = ..., exports.x = ...: True se l'assegnazione era un export."""
@@ -1373,9 +1378,11 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
             if callee[2] in env:
                 return env[callee[2]].name
             imp = self.mod.imports.get(callee[2])
-            if imp and imp[0] == "lib":
-                return imp[1]
-            return callee[2] if not imp else None
+            if imp:
+                return imp[1] if imp[0] == "lib" else None
+            return self.name_value(callee[2], env).name or callee[2]
+        if callee[0] == "call" and _dotted(callee[2]) == "require" and callee[3] and "require" not in env and (spec := _text(callee[3][0])):
+            return lib_name(spec) if not spec.startswith(".") else None     # require("dns").promises.lookup(...)
         if callee[0] == "mem" and callee[3]:
             base = self.callee_name(callee[2], env)
             if base and not _special(base):
@@ -1473,10 +1480,11 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
             self._record_param_call(fval, args, spread_at)
         if owner_node is not None and owner_node[0] in ("id", "mem") and owner is not None \
                 and not owner.cls and not _special(owner.name):
+            fermo = _DOPO_IL_SITO if owner_node[0] == "mem" and owner_node[3] == "searchParams" else NIENTE   # url.searchParams.set(k, x)
             if method in ("push", "unshift", "add", "append") and args:
-                self.absorb(owner_node, join(args), env)
+                self.absorb(owner_node, join(args).cleaned(fermo), env)
             elif method == "set" and len(args) == 2:
-                self.absorb(owner_node, args[1], env)
+                self.absorb(owner_node, args[1].cleaned(fermo), env)
         self.check_sinks(line, full, method, owner, owner_node, args, arg_nodes, bool(is_new), env)
         return self.library_callbacks(full, method, owner, owner_node, args, arg_nodes, line, env)
 

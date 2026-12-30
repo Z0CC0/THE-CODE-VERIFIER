@@ -24,11 +24,6 @@ KINDS = ("shell", "code", "template", "deserialization", "sql", "path", "url", "
 
 
 ALL = frozenset(KINDS)
-
-
-
-
-
 SQL_TEXT = re.compile(r"\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|drop\s+table|create\s+table"
                       r"|alter\s+table|where\s.+=|pragma)\b", re.IGNORECASE | re.DOTALL)
 

@@ -73,9 +73,7 @@ from tcv.tools.flow_deboli import (
     PROTOCOLLO,
     PUBBLICO,
     QUOTATO,
-    SENZA_PUNTI,
     SOLO_TESTO,
-    TRA_APICI,
     comuni,
     debole,
     decodificato,
@@ -85,6 +83,7 @@ from tcv.tools.flow_deboli import (
     risolto,
     unite,
 )
+from tcv.tools.flow_testi import sostituito
 
 MAX_ROUNDS = 12
 # Nomi di metodi che hanno anche gli oggetti di Python e delle librerie: da soli non dicono di che classe si parla
@@ -1381,7 +1380,7 @@ class Walker(Controlli):
         if (method == "replace" and len(e.args) == 2) or (method == "translate" and len(e.args) == 1):
             prove = NIENTE
             for via, nuovo in self._sostituzioni(e, method):
-                prove = unite(prove, self._sostituito(via, nuovo, riga))
+                prove = unite(prove, sostituito(via, nuovo, qui, riga))
             return out.prove(lambda c: unite(c, prove)) if prove else out
         if full == "re.sub" and len(e.args) >= 3 and self.testo_di(e.args[1]) == "":
             return out.prove(lambda c: c | {debole("tolto-un-pezzo", qui, riga)})
@@ -1414,24 +1413,6 @@ class Walker(Controlli):
             via = chr(codice) if codice is not None and 0 <= codice < 0x110000 else self.testo_di(k, mod)
             fuori.append((via, "" if isinstance(v, ast.Constant) and v.value is None else self.testo_di(v, mod)))
         return fuori
-
-    def _sostituito(self, via: str | None, nuovo: str | None, riga: int) -> frozenset:
-        """Cosa prova `x.replace(via, nuovo)`: spesso niente, e il messaggio dice perche'."""
-        if not via or nuovo is None or via in nuovo and nuovo != via * 2:
-            return frozenset({debole("barra-davanti", self.mod.path, riga)}) if via and nuovo == "\\" + via else frozenset()
-        if via == "'" and nuovo == "''" or via == '"' and nuovo == '""':
-            return frozenset({"sql", TRA_APICI})
-        if via == ".." and "." not in nuovo:
-            return frozenset({SENZA_PUNTI, debole("solo-punti", self.mod.path, riga)})
-        if via in ("../", "..\\"):
-            return frozenset({debole("togli-punti", self.mod.path, riga)})
-        if via == "/" and "/" not in nuovo:
-            return frozenset({"path"})
-        if via == "<":
-            return frozenset({"html", SOLO_TESTO})
-        if len(via) > 1 and nuovo == "" and not via.isspace():
-            return frozenset({debole("tolto-un-pezzo", self.mod.path, riga)})
-        return frozenset({debole("elenco-vietati", self.mod.path, riga)}) if via in tuple(";&|$`<>\"'") else frozenset()
 
     def _framework_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                         kwargs: dict[str | None, Value]) -> Value | None:

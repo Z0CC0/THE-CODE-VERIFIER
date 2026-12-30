@@ -33,33 +33,26 @@ from tcv.tools.flow_base import (
     _letters,
     _risolve,
     _safe_with,
-    contesto_html,
     espressione,
-    fra_virgolette,
     join,
 )
 from tcv.tools.flow_deboli import (
     CON_BARRA,
-    IN_JSON,
     NON_ASSOLUTO,
     PROTOCOLLO,
     PUBBLICO,
-    QUOTATO,
     RISOLTO,
     SENZA_PUNTI,
     SITO,
-    SOLO_TESTO,
-    TRA_APICI,
     Debole,
     comuni,
     debole,
     fine,
-    inizio,
     unite,
 )
+from tcv.tools.flow_testi import NIENTE, dalla_parte, messo, prova_inizio, sito_fermo
 
 Prove = dict[str, frozenset]
-NIENTE: frozenset = frozenset()
 
 # Nomi di funzioni che dicono di controllare un indirizzo (is_safe_url, url_has_allowed_host_and_scheme): valgono per
 # le funzioni di libreria; di quelle del progetto si legge il corpo.
@@ -75,7 +68,6 @@ IP_BUONI = {"is_global"}
 IP_CATTIVI = {"is_private", "is_loopback", "is_link_local", "is_reserved", "is_multicast", "is_unspecified"}
 SEPARATORI = {"os.sep", "os.path.sep", "os.altsep"}
 RISOLVONO = {"realpath", "abspath", "normpath", "resolve"}
-ATTRIBUTI_INDIRIZZO = {"href", "src", "action", "formaction", "xlink:href", "data", "poster"}
 
 
 @dataclass(frozen=True)
@@ -672,7 +664,7 @@ class Controlli:
         s = self.soggetto(chi)
         testi = self.testi_di(arg)
         if testi:
-            singole = [self._inizio(t, s) for t in testi]
+            singole = [prova_inizio(t, s.parte is not None and s.parte.che in ("host", "ip"), self.mod.path, self.riga) for t in testi]
             vero = singole[0][0]
             for altra, _ in singole[1:]:
                 vero = comuni(vero, altra)
@@ -686,26 +678,6 @@ class Controlli:
             return self._su_soggetto(s, forte if chiuso else frozenset({PROTOCOLLO, self.nota("prefisso-sito")})), {}
         nota = self.nota("non-risolto", se_risolto=True) if chiuso else self.nota("prefisso-cartella")
         return self._su_soggetto(s, frozenset({nota, "url"})), {}
-
-    def _inizio(self, testo: str, s: Soggetto) -> tuple[frozenset, frozenset]:
-        """Cosa prova `x.startswith(testo)` quando e' vero e quando e' falso."""
-        if s.parte is not None and s.parte.che in ("host", "ip"):
-            return frozenset({self.nota("prefisso-sito")}), frozenset({self.nota("siti-vietati")})
-        da_indirizzo = inizio(testo, self.mod.path, self.riga)
-        if da_indirizzo is not None:
-            return da_indirizzo, frozenset({self.nota("elenco-vietati")})
-        if testo in ("/", "\\"):
-            return frozenset({"redirect-da-radice", "url", self.nota("doppia-barra")}), frozenset({NON_ASSOLUTO})
-        if testo == "//":
-            return NIENTE, frozenset({"redirect-non-doppia"})
-        if testo.startswith("/") and testo[1] not in "/\\":
-            nota = self.nota("non-risolto", se_risolto=True) if testo.endswith("/") else self.nota("prefisso-cartella")
-            return frozenset({"redirect", "url", nota}), NIENTE
-        if testo.startswith(".."):
-            return NIENTE, frozenset({self.nota("solo-punti")})
-        if testo.isdigit() or testo in (".", "-", "#", "?", "@"):
-            return NIENTE, NIENTE
-        return frozenset({self.nota("solo-un-pezzo")}), NIENTE
 
     def _guards_fine(self, chi: ast.expr, arg: ast.expr) -> Prove:
         s = self.soggetto(chi)
@@ -848,10 +820,10 @@ class Controlli:
                 continue
             p = p.plain()
             if fermo is None:
-                fermo = _sito_fermo(prima, p)
+                fermo = sito_fermo(prima, bool(p.labels))
             elif fermo == "forse":
                 fermo = prima.split(" x ")[-1][:1] in tuple("/?#:") or all(CON_BARRA in c for c, _ in p.labels.values())
-            dati.append(p.prove(lambda c, prima=prima: self.messo(c, prima)) if p.labels else p)
+            dati.append(p.prove(lambda c, prima=prima: messo(c, prima, self.mod.path, self.riga)) if p.labels else p)
             prima += " x "
         v = join(dati)
         if fermo is True:
@@ -859,33 +831,6 @@ class Controlli:
         v.sql = v.sql or bool(SQL_TEXT.search(prima))
         v.html = v.html or bool(TAG.search(prima))
         return v
-
-    def messo(self, prove: frozenset, prima: str) -> frozenset:
-        """Le prove di un dato messo dopo il testo `prima`: alcune protezioni valgono solo in certi punti."""
-        if SOLO_TESTO in prove and "html" in prove and "<" in prima:
-            prove = self._messo_in_pagina(prove, prima)
-        elif IN_JSON in prove and "html" not in prove and re.search(r"(?is)<script\b(?!.*</script)", prima):
-            prove |= {self.nota("json-in-script")}
-        if TRA_APICI in prove and "sql" in prove and not fra_virgolette(prima):
-            prove = (prove - {"sql"}) | {self.nota("fuori-dalle-virgolette")}
-        if QUOTATO in prove and "shell" in prove and fra_virgolette(prima):
-            prove = (prove - {"shell"}) | {self.nota("dentro-virgolette")}
-        if SENZA_PUNTI in prove and prima.rstrip().endswith(("/", "\\")):
-            prove |= {"path"}
-        return prove
-
-    def _messo_in_pagina(self, prove: frozenset, prima: str) -> frozenset:
-        dove, attributo, valore = contesto_html(prima)
-        attributo = attributo.lower()
-        if dove == "altro" and IN_JSON in prove and re.search(r"(?is)<script\b(?!.*</script)", prima):
-            return prove      # JSON con < sostituito: dentro lo script e' un valore e non ne esce
-        if dove == "altro":
-            return (prove - {"html"}) | {self.nota("html-in-script")}
-        if dove == "attributo" and attributo.startswith("on"):
-            return (prove - {"html"}) | {self.nota("html-in-evento")}
-        if attributo in ATTRIBUTI_INDIRIZZO and not valore.strip() and not prove & {PROTOCOLLO, CON_BARRA, "url", "redirect"}:
-            return (prove - {"html"}) | {self.nota("html-in-indirizzo")}
-        return prove
 
 
 def replace_cls(v: Value) -> Value:
@@ -899,25 +844,3 @@ def _anche(vecchie: Prove | None, nuove: Prove) -> Prove:
 def _risponde(fn: Function) -> bool:
     """La funzione risponde con un valore (`return x in ELENCO`), non solo con un errore."""
     return any(isinstance(n, ast.Return) and n.value is not None and not _is_none(n.value) for n in ast.walk(fn.node))
-
-
-def _sito_fermo(prima: str, primo: Value) -> bool | str | None:
-    """L'indirizzo composto ha il sito scritto nel codice (True), oppure un sito che non viene da fuori e che finisce
-    li' ("forse": lo dice il pezzo dopo), oppure no (None: si guarda ancora, False: il sito viene da fuori)."""
-    if re.match(r"(?i)https?://[^/\s]+[/?#]", prima) or re.match(r"/[^/\\\s]|[?#]", prima):
-        return True
-    if re.fullmatch(r"(?i)(?:https?://)?", prima.strip()):
-        return False if primo.labels else "forse"
-    return False
-
-
-def dalla_parte(che: str, prove: frozenset, file: str) -> frozenset:
-    """Cosa si sa dell'indirizzo intero da un controllo su un suo pezzo."""
-    deboli = frozenset(p for p in prove if isinstance(p, Debole))
-    if che == "host":
-        return deboli | (SITO | {"external"} if "url" in prove else NIENTE) | (prove & {PUBBLICO})
-    if che == "ip":
-        return deboli | (SITO | {"external"} if "url" in prove else prove & {PUBBLICO})
-    if che == "schema" and "url" in prove:
-        return frozenset({PROTOCOLLO})
-    return deboli if che == "indirizzo" else NIENTE

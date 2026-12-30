@@ -4,9 +4,8 @@
     python scripts/release_notes.py 0.2.1      print the notes of one version
     python scripts/release_notes.py --publish  create missing releases, update changed ones (needs gh)
 
-Every version starts with an "### In short" section ("### In breve" up to
-1.2.1, when the changelog was in Italian): one sentence and 3-5 bullets, 8 at
-most. That section is the release text; the rest of the
+Every version starts with an "### In short" section: one sentence and 3-5
+bullets, 8 at most. That section is the release text; the rest of the
 entry is the detail, linked from the release. CHANGELOG.md is the only source:
 a release edited by hand on GitHub is overwritten at the next run.
 """
@@ -26,7 +25,7 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "Z0CC0/THE-CODE-VERIFIER")
 
 HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\][^\n]*$", re.M)
 COMMIT = re.compile(r"^Commit:\s*([0-9a-f]{7,40})\s*$", re.M)
-BRIEF = re.compile(r"^### In (breve|short)\n(.+?)(?=^#{2,3} |\Z)", re.M | re.S)
+BRIEF = re.compile(r"^### In short\n(.+?)(?=^#{2,3} |\Z)", re.M | re.S)
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 
 
@@ -52,18 +51,15 @@ def parse_changelog(text: str) -> list[dict]:
         commit = COMMIT.search(body)
         brief = BRIEF.search(body)
         out.append({"version": m.group(1), "commit": commit.group(1) if commit else None,
-                    "notes": unwrap(brief.group(2)) if brief else "",
-                    "italian": bool(brief and brief.group(1) == "breve")})
+                    "notes": unwrap(brief.group(1)) if brief else ""})
     return out
 
 
 def release_body(release: dict, previous: str | None) -> str:
     base = f"https://github.com/{REPO}"
-    detail, changes = ("Dettaglio nel", "modifiche al codice") if release.get("italian") else ("Details in the",
-                                                                                             "code changes")
-    foot = f"{detail} [CHANGELOG]({base}/blob/main/CHANGELOG.md)"
+    foot = f"Details in the [CHANGELOG]({base}/blob/main/CHANGELOG.md)"
     if previous:
-        foot += f" · [{changes}]({base}/compare/v{previous}...v{release['version']})"
+        foot += f" · [code changes]({base}/compare/v{previous}...v{release['version']})"
     return f"{release['notes']}\n\n{foot}.\n"
 
 

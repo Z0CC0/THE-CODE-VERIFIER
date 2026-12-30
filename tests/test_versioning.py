@@ -34,30 +34,32 @@ def test_project_version_consistent():
 def test_release_notes_parser():
     sys.path.insert(0, str(ROOT / "scripts"))
     from release_notes import parse_changelog
-    text = ("# C\n\n## [0.1.1] - d\n\n### In breve\n\nuna\nfrase\n\n- b\n  c\n\n### Aggiunto\n- x\n\n"
-            "## [0.1.0] - d\n\nCommit: abc1234\n\n### In breve\n\n- a\n")
+    text = ("# C\n\n## [0.1.1] - d\n\n### In short\n\nuna\nfrase\n\n- b\n  c\n\n### Added\n- x\n\n"
+            "## [0.1.0] - d\n\nCommit: abc1234\n\n### In short\n\n- a\n")
     r = parse_changelog(text)
     assert [x["version"] for x in r] == ["0.1.1", "0.1.0"]
     assert r[0]["commit"] is None and r[0]["notes"] == "una frase\n\n- b c"
     assert r[1]["commit"] == "abc1234" and r[1]["notes"] == "- a"
 
 
-def test_release_text_follows_the_language_of_the_entry():
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from release_notes import parse_changelog, release_body
-    nuova, vecchia = parse_changelog("## [1.2.2] - d\n\n### In short\n\none\n\n## [1.2.1] - d\n\n### In breve\n\nuna\n")
-    assert (nuova["notes"], vecchia["notes"]) == ("one", "una")
-    assert "Details in the [CHANGELOG]" in release_body(nuova, "1.2.1") and "code changes" in release_body(nuova, "1.2.1")
-    assert "Dettaglio nel [CHANGELOG]" in release_body(vecchia, "1.2.0")
-
-
-def test_english_releases_are_short():
-    """One sentence and at most 8 points: the rest is in the changelog."""
+def test_new_releases_are_short():
+    """One sentence and at most 8 points: the rest is in the changelog (the versions up to 1.2.1 keep theirs)."""
     sys.path.insert(0, str(ROOT / "scripts"))
     from release_notes import parse_changelog
     for r in parse_changelog((ROOT / "CHANGELOG.md").read_text(encoding="utf-8")):
-        if not r["italian"]:
+        if tuple(map(int, r["version"].split("."))) > (1, 2, 1):
             assert r["notes"].count("\n- ") <= 8, r["version"]
+
+
+def test_the_public_pages_are_in_english():
+    """README, changelog and precision page are read on GitHub: in English, apart from code and quoted texts."""
+    italiane = re.compile(r"\b(il|gli|che|una|della|delle|sono|quando|anche|questo|perche'|nel|dei|piu')(?![\w-])")
+    for nome in ("README.md", "CHANGELOG.md", "PRECISION.md"):
+        testo = (ROOT / nome).read_text(encoding="utf-8")
+        testo = re.sub(r"```.*?```", "", testo, flags=re.DOTALL)
+        testo = re.sub(r"`[^`\n]*`|«[^»\n]*»|\"[^\"\n]*\"", "", testo)
+        trovate = [(n, m.group(0)) for n, riga in enumerate(testo.splitlines(), 1) for m in italiane.finditer(riga)]
+        assert trovate == [], nome
 
 
 def test_every_version_has_release_notes():

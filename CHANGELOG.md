@@ -41,10 +41,11 @@ TCV now catches the checks that look enough and are not, and everything the publ
 ### Fixed
 
 - The analysis never ended on code with dictionaries nested inside a loop.
+- An archive opened with `extractall(..., filter="data")`, the protection TCV itself suggests, was still reported as serious.
 
 ### Notes
 
-- **Version**: released after the full tests on the PC (3548 passing, 115 for the window).
+- **Version**: released after the full tests on the PC (3557 passing, 115 for the window).
 
 ## [1.2.1] - 2026-12-29
 

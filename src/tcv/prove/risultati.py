@@ -37,14 +37,16 @@ _PER_CWE = {"CWE-89": "sql", "CWE-564": "sql", "CWE-78": "shell", "CWE-77": "she
 # bandit e ruff danno allo stesso CWE pericoli diversi (eval e' CWE-78): si va per regola, e solo per queste.
 _PER_REGOLA = {"B608": "sql", "B602": "shell", "B604": "shell", "B605": "shell", "B609": "shell", "B310": "url",
                "B102": "code", "B307": "code", "B301": "code", "B506": "code", "B308": "html", "B703": "html"}
-# Regole che parlano d'altro anche se il CWE e' lo stesso: un filtro scritto male, la libreria usata, un archivio.
-_ALTRO = ("sanitization", "extractall", "autoescape", "message-origin")
+# Regole che parlano d'altro anche se il CWE e' lo stesso: un filtro scritto male, la libreria usata.
+_ALTRO = ("sanitization", "autoescape", "message-origin")
 
 
 def tipo_di(f: Finding) -> str | None:
     """Il pericolo di cui parla il risultato, se e' uno di quelli che le prove conoscono."""
     if f.tool in ("bandit", "ruff"):
         return _PER_REGOLA.get("B" + f.rule_id[1:])
+    if "extractall" in f.rule_id:
+        return "archivio"
     if any(p in f.rule_id for p in _ALTRO) or (f.tool == "web" and f.cwe != ["CWE-601"]):
         return None
     if f.rule_id.endswith("direct-use-of-jinja2"):

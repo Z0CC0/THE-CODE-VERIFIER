@@ -423,5 +423,17 @@ def _ambiente(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     return Operazione(e, chi, "ambiente", motivo, [*e.args, *(k.value for k in e.keywords)]) if chi else None
 
 
+def _archivio(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
+    """`archivio.extractall(cartella, filter="data")`: e' la protezione che TCV stesso consiglia. Gli altri filtri, uno
+    scelto a run time o nessuno non bastano: il dato da provare e' la chiamata, che nessuna prova conosce."""
+    if metodo != "extractall":
+        return None
+    filtro = next((k.value for k in e.keywords if k.arg == "filter"), None)
+    if (isinstance(filtro, ast.Constant) and filtro.value == "data") or (filtro is not None and _dotted(filtro) == "tarfile.data_filter"):
+        return Operazione(e, [], "archivio", Motivo(M_('filter="data" rifiuta i percorsi e i collegamenti che escono dalla '
+                                                      "cartella (con Python aggiornato)"), "", 0), [*e.args])
+    return Operazione(e, [e], "archivio")
+
+
 TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code,
-        "modello": _modello, "ambiente": _ambiente, "regex": _regex}
+        "modello": _modello, "ambiente": _ambiente, "regex": _regex, "archivio": _archivio}

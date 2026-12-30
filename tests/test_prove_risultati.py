@@ -147,3 +147,26 @@ def test_la_zona_che_indica_solo_shell_true_non_e_il_dato(tmp_path, nome):
     f = Finding(tool="opengrep", rule_id="subprocess-shell-true", message="m", severity=Severity.HIGH, path="pacco/apri.py",
                 category=Category.SECURITY, line=riga, cwe=["CWE-78"], regione=(riga, da, riga, a))
     assert _dopo(build_context(tmp_path), f).severity is Severity.HIGH
+
+
+@pytest.mark.parametrize(("chiamata", "sicura"), [
+    ('t.extractall("dati", filter="data")', True),
+    ('t.extractall("dati", filter=tarfile.data_filter)', True),
+    ('t.extractall("dati")', False),
+    ('t.extractall("dati", filter="fully_trusted")', False),
+    ('t.extractall("dati", filter="tar")', False),
+    ('t.extractall("dati", filter=scelto)', False),
+    ('t.extractall("dati", **opzioni)', False),
+    ('t.extractall("dati", filter="data"); t.extractall("altro")', False),   # uno solo dei due e' protetto
+    ('t.extractall("dati")  # filter="data"', False),
+])
+def test_un_archivio_aperto_col_filtro_data_non_e_un_problema_grave(tmp_path, chiamata, sicura):
+    """TCV consiglia filter="data": chi lo segue non deve ritrovarsi lo stesso avviso grave."""
+    (tmp_path / "app.py").write_text("import tarfile\n\n\ndef apri(file, scelto=None, **opzioni):\n"
+                                     f"    with tarfile.open(file) as t:\n        {chiamata}\n", encoding="utf-8")
+    f = Finding(tool="opengrep", rule_id="python.tarfile-extractall-traversal", message="m", severity=Severity.HIGH,
+                path="app.py", category=Category.SECURITY, line=5, cwe=["CWE-22"],
+                regione=(5, 5, 6, 9 + len(chiamata.split("  #")[0])))
+    f = _dopo(build_context(tmp_path), f)
+    assert (f.severity is Severity.INFO) is sicura
+    assert any("che escono dalla cartella" in n and "(riga 6)" in n for n in f.notes) is sicura

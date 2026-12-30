@@ -767,6 +767,7 @@ _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
     "regex": _regex, "shell": _shell, "code": _eseguito, "deserialization": _ricostruito, "sql": _sql, "path": _percorso,
     "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external, "external-sito": _external_sito,
     "argomento": _argomento, "modello": _modello, "calcolo": _calcolo,
+    "archivio": lambda _: None,   # conta solo il filtro scritto nella chiamata (operazioni.py)
 }
 
 

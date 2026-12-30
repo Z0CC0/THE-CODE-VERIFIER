@@ -876,6 +876,7 @@
   "restano solo lettere e cifre": "only letters and digits are kept",
   "restano solo lettere, cifre e «{simboli}»": "only letters, digits and \"{simboli}\" are kept",
   "rifiutato se contiene «{testo}»": "rejected if it contains \"{testo}\"",
+  "filter=\"data\" rifiuta i percorsi e i collegamenti che escono dalla cartella (con Python aggiornato)": "filter=\"data\" refuses the paths and the links that leave the folder (with an up-to-date Python)",
   "send_from_directory non esce dalla cartella indicata": "send_from_directory does not leave the given folder",
   "sito dell'indirizzo {cosa}": "site of the address {cosa}",
   "{chi} accetta per {nome} solo i valori scritti nel tipo": "{chi} accepts for {nome} only the values written in the type",

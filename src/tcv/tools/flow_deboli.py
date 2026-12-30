@@ -140,9 +140,6 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
     "doppia-barra": (frozenset({"redirect"}), M_(
         "accetta cio' che comincia con /, ma il browser legge «//altro.com» come un altro sito. Accettare una / sola "
         "all'inizio (non // e non /\\), oppure un elenco di pagine")),
-    "non-ancorata": (TUTTI_I_TESTI, M_(
-        "l'espressione regolare non copre tutto il testo: basta che un pezzo vada bene e il resto passa. Usare "
-        "re.fullmatch, o ^ all'inizio e $ alla fine")),
     "piu-righe": (TUTTI_I_TESTI, M_(
         "con l'opzione «m» i segni ^ e $ valgono per ogni riga: basta una riga giusta e le altre passano. Togliere "
         "l'opzione")),
@@ -152,6 +149,9 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
     "lascia-passare": (TUTTI_I_TESTI, M_(
         "l'espressione regolare lascia passare anche caratteri che qui sono pericolosi. Tenere solo lettere, cifre e i "
         "pochi segni che servono")),
+    "non-ancorata": (TUTTI_I_TESTI, M_(
+        "l'espressione regolare non copre tutto il testo: basta che un pezzo vada bene e il resto passa. Usare "
+        "re.fullmatch, o ^ all'inizio e $ alla fine")),
     "solo-un-pezzo": (TUTTI_I_TESTI, M_(
         "guarda solo un pezzo del testo, ma poi si usa tutto. Usare il pezzo controllato, o controllare il testo intero")),
     "dopo": (TUTTI_I_TESTI | {"deserialization", "nosql", "prototype"}, M_(
@@ -195,18 +195,12 @@ _PERCHE: dict[str, tuple[frozenset, Testo]] = {
     "lunghezza": (frozenset({"regex"}), M_(
         "limita quanto e' lunga l'espressione, ma ne bastano sei caratteri, come (a+)+, per bloccare il programma. "
         "Cercare il testo cosi' com'e' (re.escape), o usare un motore a tempo lineare come re2")),
-    "solo-valida": (frozenset({"regex"}), M_(
-        "controlla che l'espressione sia scritta bene, non quanto ci mette: anche (a+)+$ e' scritta bene. Cercare il testo "
-        "cosi' com'e' (re.escape), o usare un motore a tempo lineare come re2")),
     "nome-di-classe": (frozenset({"deserialization"}), M_(
         "find_class lascia passare un modulo intero, e nel modulo ci sono funzioni che eseguono codice (builtins.eval, "
         "os.system). Confrontare la coppia (modulo, nome) con un elenco breve, o usare JSON")),
     "testo-del-codice": (frozenset({"deserialization"}), M_(
         "cerca un testo nel dato prima che venga letto, ma lo stesso testo si puo' scrivere in un altro modo (\\u005f in "
         "JSON). Usare un formato che non esegue codice: JSON.parse, json.loads, yaml.safe_load")),
-    "senza-chiave": (frozenset({"deserialization"}), M_(
-        "confronta un'impronta (hash) fatta senza una chiave segreta: chi cambia il dato ricalcola anche l'impronta. Usare "
-        "hmac con una chiave del programma, o un formato che non esegue codice come JSON")),
     "risposta-ignorata": (TUTTI_I_TESTI, M_(
         "risponde si' o no, ma qui nessuno guarda la risposta: il codice va avanti lo stesso. Metterlo in un if e fermarsi "
         "quando dice di no")),
@@ -240,11 +234,17 @@ def protezione(funzione: str, vale: Iterable[str], file: str, riga: int) -> froz
 
 
 def messaggio(base: Testo, tipo: str, prove: Iterable, file: str) -> Testo:
-    """Il messaggio del risultato, con il controllo che c'e' e non basta (al massimo due)."""
-    trovati: dict[Testo, Debole] = {}
-    for d in sorted((p for p in prove if isinstance(p, Debole) and tipo in p.tipi), key=lambda d: (d.file != file, d.riga)):
-        trovati.setdefault(d.testo, d)
-    for d in list(trovati.values())[:2]:
+    """Il messaggio del risultato, con il controllo che c'e' e non basta: al massimo due, e uno solo per riga (il piu'
+    preciso, cioe' il primo nell'ordine di _PERCHE)."""
+    ordine = {testo: i for i, (_, testo) in enumerate(_PERCHE.values())}
+    righe: dict[tuple, Debole] = {}
+    testi: set[Testo] = set()
+    for d in sorted((p for p in prove if isinstance(p, Debole) and tipo in p.tipi),
+                    key=lambda d: (d.file != file, d.file, d.riga, ordine.get(d.testo, -1), str(d.testo))):
+        if d.testo not in testi and (d.file, d.riga) not in righe:
+            righe[(d.file, d.riga)] = d
+            testi.add(d.testo)
+    for d in list(righe.values())[:2]:
         dove = M_("riga {riga}", riga=d.riga) if d.file == file else M_("{file}, riga {riga}", file=d.file, riga=d.riga)
         base = M_("{messaggio}. Il controllo che c'e' ({dove}) non basta: {perche}", messaggio=base, dove=dove, perche=d.testo)
     return base

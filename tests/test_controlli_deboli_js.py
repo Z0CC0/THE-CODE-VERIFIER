@@ -135,6 +135,9 @@ COPPIE = {
     "testo cercato nel codice serializzato": (
         "if (v.includes('_$$ND_FUNC$$_')) return; const r = require('node-serialize').unserialize(v);", "const r = JSON.parse(v);",
         "res.json(r);", "deserialization", "in un altro modo"),
+    "il modulo vm": (
+        "const r = require('vm').runInNewContext(v, {});", "const r = Number(v);",
+        "res.json(r);", "code", "non e' un recinto"),
     "espressione cercata, lunghezza": (
         "if (v.length > 40) return; const p = v;", "const p = v.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');",
         "res.json(['a'].filter((x) => new RegExp(p, 'i').test(x)));", "regex", "sei caratteri"),

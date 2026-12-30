@@ -523,11 +523,16 @@ ipcMain.on("x", (e, p) => {
 }
 
 
+def _segno(p) -> str:
+    """Una prova di un dato: il nome dell'operazione, o la nota di un controllo che non basta."""
+    return repr(p) if not hasattr(p, "tipi") else repr([sorted(p.tipi), str(p.testo), p.file, p.riga, p.se_risolto])
+
+
 def _forma(x):
     """Un valore di flow-js (Value, nodi, insiemi, origini) in forma confrontabile e ordinata."""
     from tcv.tools import flow_js
     if isinstance(x, flow_js.Value):
-        return {"labels": sorted([repr(o), sorted(c), [list(s) for s in t]] for o, (c, t) in x.labels.items()),
+        return {"labels": sorted([repr(o), sorted(map(_segno, c)), [list(s) for s in t]] for o, (c, t) in x.labels.items()),
                 "funcs": sorted(x.funcs), "name": x.name, "cls": x.cls, "ctor": x.ctor,
                 "props": None if x.props is None else sorted([k, _forma(v)] for k, v in x.props.items()),
                 "items": None if x.items is None else [_forma(v) for v in x.items], "sql": x.sql, "html": x.html}
@@ -536,7 +541,7 @@ def _forma(x):
     if isinstance(x, dict):
         return sorted(([_forma(k), _forma(v)] for k, v in x.items()), key=repr)
     if isinstance(x, (set, frozenset)):
-        return sorted(map(repr, x))
+        return sorted(map(_segno, x))
     if x is None or isinstance(x, (str, int, float, bool)):
         return x
     return repr(x)
@@ -567,8 +572,8 @@ def _registra_flow_js(monkeypatch) -> dict[str, list[str]]:
 
     track = W._track
 
-    def _track(self, pat, init, env):
-        track(self, pat, init, env)
+    def _track(self, pat, init, env, costante=False):
+        track(self, pat, init, env, costante)
         segna("_track", [self.mod.path, pat, init], [self.checks, self.relative, self.urls])
     monkeypatch.setattr(W, "_track", _track)
 

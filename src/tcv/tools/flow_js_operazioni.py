@@ -278,6 +278,7 @@ class OperazioniJS:
     # ------------------------------------------------------------------ sinks
     def check_sinks(self, line: int, full: str, method: str | None, owner: Value | None, owner_node: Node,
                     args: list[Value], arg_nodes: list, is_new: bool, env: Env) -> None:
+        self.riga = line
         for kind, value in self._sinks_of(full, method, owner, owner_node, args, arg_nodes, is_new, env):
             self.sink_value(kind, value, line)
 
@@ -298,7 +299,8 @@ class OperazioniJS:
         elif p.full in SHELL_MAYBE:
             out += self._spawn(p.args, p.arg_nodes)
         if p.short in CODE_CALLS or (p.method == "executeJavaScript" and p.args):
-            out.append(("code", join(p.args) if p.short == "Function" else p.first))
+            recinto = {self.nota("vm-non-chiude")} if p.short.startswith("vm.") else set()
+            out.append(("code", (join(p.args) if p.short == "Function" else p.first).cleaned(frozenset(recinto))))
         elif p.short in TIMERS and p.first.labels:
             out.append(("code", p.first))
         if p.full in MODELLI and p.first.labels:

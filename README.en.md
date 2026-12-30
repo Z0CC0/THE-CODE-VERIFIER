@@ -112,18 +112,21 @@ The severity depends on who controls the data:
 
 | Where it ends up | Web requests, chat messages | Network responses | User, arguments, environment |
 |---|---|---|---|
-| System command, `eval`, unsafe pickle or YAML | critical | high | medium |
+| System command, `eval`, unsafe pickle or YAML, text of a template (Jinja, Mako, Django, Tornado, Bottle) | critical | high | medium |
 | Text of an SQL query | high | high | medium |
 | Path of a file | high | medium | not reported |
 | Address to contact | medium | - | - |
 | Redirect target (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | medium | - | - |
 | HTML page (`HTMLResponse`, `Markup`, `mark_safe`, `HttpResponse` and `make_response` without a different type, HTML text returned by a Flask route) | medium | - | - |
+| Regular expression (`re.compile(q)`, `re.search(q, text)`) | medium | - | - |
 
 A web request to a server that listens **only on this computer** weighs one level less, with a note saying where it is started: every start that serves that file must listen on `127.0.0.1`, `localhost` or `::1`. TCV reads `uvicorn.run` and `uvicorn.Config` (without `host` it is 127.0.0.1), `app.run` of Flask, Quart and Sanic, the command lines `uvicorn module:app`, `gunicorn` and `hypercorn` (in scripts, `Dockerfile`, `Procfile`, `launch.json`, argument lists in Python), and `[contesto] esposto = "locale"` in `.tcv.toml`. If a start listens on `0.0.0.0`, if the host cannot be read (a variable) or if no start is found, the severity stays as in the table; `esposto = "internet"` always leaves it. Starts in tests do not count.
 
 It recognizes the checks already in place: conversions to numbers, `shlex.quote`, `os.path.basename`, `?` parameters, comparison with a list of allowed values, `isalnum`, `fullmatch`, `is_relative_to`, `os.path.commonpath([base, p]) == base`; for redirects `startswith("/")` together with rejecting `//` (on its own it is not enough: `//other-site` starts with `/`), a prefix that pins the page (`startswith("/orders/")`), `url_for`, `reverse` and functions like `url_has_allowed_host_and_scheme` or `is_safe_url`.
 
 It also recognizes character-by-character cleaning (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", name)`) and looks at which symbols remain: a name with `-` is harmless as a file, not inside an SQL query, where `--` opens a comment. If `/`, `\` or `:` remain, the path is still reported.
+
+A check that is there but is not enough does not stop the path: the finding says which one it is, on which line, why it is not enough and how the right one is written. For example `replace("../", "")` (with `....//` it gives `../` again), `startswith(BASE)` without the final slash, `"example.com" in address`, a regular expression without `^` and `$`, a list of forbidden characters before a command.
 
 The path can also be read in words, without AI: it is the first note of the finding (and `tcv.percorsi.spiega(trace, regola)` from Python), for example «L'input arriva da una richiesta web (request.args) in src/app.py alla riga 10, passa a carica() alla riga 12 e finisce nel testo di una query SQL in src/db.py alla riga 41.»; in English: «The input comes from a web request (request.args) in src/app.py at line 10, goes to carica() at line 12 and ends up in the text of an SQL query in src/db.py at line 41.» It also works with Opengrep paths.
 
@@ -156,17 +159,19 @@ The severity depends on who controls the data:
 
 | Where it ends up | Web requests | Page, messages between windows | Electron window (IPC) | Network responses | Arguments, environment |
 |---|---|---|---|---|---|
-| System command (`exec`, `spawn` with the shell), code (`eval`, `new Function`, `vm`) | critical | high | high | high | medium |
+| System command (`exec`, `spawn` with the shell), code (`eval`, `new Function`, `vm`), text of a template (EJS, Handlebars, Pug, Nunjucks), rebuilt objects (`node-serialize`) | critical | high | high | high | medium |
 | `require`/`import` of a name coming from outside | critical | high | high | high | - |
 | Text of an SQL query (`query()`, Prisma's `$queryRawUnsafe`) | high | high | high | high | medium |
+| MongoDB filter that can be an object (`{"$ne": null}`) | high | - | - | - | - |
 | Path of a file (`fs`, `path.join`, `res.sendFile`) | high | medium | medium | medium | - |
 | HTML of the page (`innerHTML`, `dangerouslySetInnerHTML`, `res.send` of HTML) | high | high | - | medium | - |
 | External program (`shell.openExternal`, `loadURL`, `open`) | high | high | high | medium | - |
 | Redirect | medium | medium | - | - | - |
 | Prototype pollution (`obj[a][b] = value`, keys from outside, without a `__proto__` check) | high | medium | medium | medium | - |
 | Address contacted by the server | medium | - | - | - | - |
+| Regular expression (`new RegExp(q)`) | medium | - | - | - | - |
 
-Not reported: `execFile` and `spawn` without a shell, queries with separate parameters (`?`, `$1`) and Prisma's `$queryRaw`/`$executeRaw` written as templates, conversions to numbers, `path.basename`, comparisons with fixed values or lists (`includes`, `has`, `switch`), regular expressions covering the whole text, `startsWith` with a fixed prefix, checks of `new URL(x).protocol`/`hostname`, Electron dialogs (`showOpenDialog`), and project functions that return `true` only for good values (`if (!isSafePath(p)) return`).
+Not reported: `execFile` and `spawn` without a shell, queries with separate parameters (`?`, `$1`) and Prisma's `$queryRaw`/`$executeRaw` written as templates, conversions to numbers, `path.basename`, comparisons with fixed values or lists (`includes`, `has`, `switch`), regular expressions covering the whole text, `startsWith` with a fixed prefix, checks of `new URL(x).protocol`/`hostname`, Electron dialogs (`showOpenDialog`), and project functions that return `true` only for good values (`if (!isSafePath(p)) return`). A check that is there but is not enough is named in the finding, as in `flow`. TypeScript types, `as` and `!` check nothing at run time: the path goes through them.
 
 It installs like eslint: `tcv setup --only flow-js` puts @babel/parser (pinned version, without running scripts) in a TCV folder. Without Node.js or without the parser the tool is skipped with the reason.
 

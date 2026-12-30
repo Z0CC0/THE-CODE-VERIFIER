@@ -306,7 +306,7 @@ def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list
             nome = (c.nome_pieno(n.func, Stato()) or "") if isinstance(n, ast.Call) else ""
             metodo = n.func.attr if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) else ""
             o = p.TIPI[tipo](n, nome, metodo) if tipo in p.TIPI and (isinstance(n, ast.Call) or p.lib.TESTO == "String") else None
-            if nome in YAML_LETTI and o is not None and yaml_sicuro(n, p.an, mod):
+            if o is not None and isinstance(n, ast.Call) and nome in YAML_LETTI and yaml_sicuro(n, p.an, mod):
                 o = Operazione(n, [], o.tipo, Motivo(M_("la classe scelta legge solo dati semplici: numeri, testi, elenchi"), "", 0), [*n.args, *(k.value for k in n.keywords)])
             if o is not None:
                 if o.motivo:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from tcv.lingua import M_
 from tcv.tools.flow_base import ONE_CHAR, _ancore
@@ -33,6 +35,7 @@ from tcv.tools.flow_js_base import (
     RESPONSE,
     SOCKET,
     Env,
+    Module,
     Node,
     Value,
     _dotted,
@@ -129,6 +132,19 @@ class _Risultato:
 
 
 class LibrerieJS:
+    """La parte del Walker che conosce le librerie. Il resto (`an`, `mod`, `testo_di`...) lo mettono il Walker e i controlli."""
+
+    an: Any
+    mod: Module
+    params: set[str]
+    call_function: Callable[..., Value]
+    componi: Callable[..., Value]
+    inizio_di: Callable[..., str]
+    modello_di: Callable[..., Any]
+    testo_di: Callable[..., str | None]
+    valore_di: Callable[..., tuple[Node, Module]]
+    _src: Callable[..., Value]
+
     # ---------------------------------------------------------- callbacks
     def library_callbacks(self, full: str, method: str | None, owner: Value | None, owner_node: Node,
                           args: list[Value], arg_nodes: list, line: int, env: Env) -> dict[int, dict[int, Value]]:
@@ -552,14 +568,19 @@ class LibrerieJS:
             return frozenset({debole("solo-il-primo", self.mod.path, riga)})
         return NIENTE
 
+    def _barra_davanti(self, classe: str, testo: str, riga: int) -> frozenset:
+        """x.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"): il segno resta, con qualcosa davanti."""
+        if not testo.startswith("\\"):
+            return NIENTE
+        if all(c in classe for c in "(+*"):      # escape di un'espressione regolare
+            return frozenset({"regex"})
+        return frozenset({debole("barra-davanti", self.mod.path, riga)}) if "\\\\" not in classe else NIENTE
+
     def _segni_tolti(self, regola: Node, modello: str, nuovo: Node, testo: str | None, riga: int) -> frozenset:
         """x.replace(/[&<>"']/g, f), x.replace(/[^a-z0-9]/g, "_"), x.replace(/'/g, "''"), x.replace(/\\.\\.\\//g, "")."""
         qui, uno = self.mod.path, bool(ONE_CHAR.fullmatch(modello))
         if testo is not None and "$&" in testo.replace("$1", "$&"):
-            classe = modello.strip("()")
-            if testo.startswith("\\") and all(c in classe for c in "(+*"):      # escape di un'espressione regolare
-                return frozenset({"regex"})
-            return frozenset({debole("barra-davanti", qui, riga)}) if testo.startswith("\\") and "\\\\" not in classe else NIENTE
+            return self._barra_davanti(modello.strip("()"), testo, riga)
         if testo is None:       # una funzione o una tabella: l'escape dell'HTML scritto a mano
             toglie = re.compile(modello) if uno else None
             html = bool(toglie and toglie.search("<") and (toglie.search('"') or toglie.search("&")))

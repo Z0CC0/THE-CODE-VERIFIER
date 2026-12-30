@@ -47,7 +47,7 @@ class Value:
     sql: bool = False
     html: bool = False
 
-    def cleaned(self, kinds: Iterable[str]) -> Value:
+    def cleaned(self, kinds: Iterable) -> Value:
         kinds = frozenset(kinds)
         if not kinds:
             return self
@@ -58,11 +58,7 @@ class Value:
         return self.map(lambda o, c, t: (o, cambia(c), t)) if self.labels or self.props or self.items else self
 
     def map(self, change) -> Value:
-        labels = {}
-        for o, (c, t) in self.labels.items():
-            r = change(o, c, t)
-            if r:
-                labels[r[0]] = (r[1], r[2])
+        labels = {r[0]: (r[1], r[2]) for o, (c, t) in self.labels.items() if (r := change(o, c, t))}
         props = {k: v.map(change) for k, v in self.props.items()} if self.props else self.props
         items = tuple(v.map(change) for v in self.items) if self.items else self.items
         return Value(labels, self.funcs, self.name, self.cls, self.ctor, props, items, self.sql, self.html)

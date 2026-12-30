@@ -912,19 +912,25 @@ class ProvePython:
         chiamate = self._citazioni(fn)
         if not chiamate or len(chiamate) > MAX_CHIAMANTI:
             return {}, {}
-        radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
-        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
-        for radice, mod in radici.values():
-            if radice is not None and radice.qual in self._in_corso and all(id(e) in self._nati for m, e in chiamate if m is mod):
-                prese += [self._nati[id(e)] for m, e in chiamate if m is mod]   # l'oggetto e' nato poco sopra
-                continue
-            if radice is not None and (radice.qual in self._in_corso or radice.qual in self._ripetute):
-                return {}, {}
-            prese += self._chiamate_da(radice, mod).get(fn.qual, [])
-        if not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
+        prese = self._prese(fn, chiamate)
+        if prese is None or not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
             return {}, {}  # qualche chiamata non e' stata raggiunta
         insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, self.fatti_di(s)) for _, legati, s in prese])
         return (insieme.nomi, {k: v for k, v in insieme.fatti.items() if _della_richiesta(k)}) if insieme else ({}, {})
+
+    def _prese(self, fn: Function, chiamate: list[tuple[Module, ast.Call]]) -> list[tuple[ast.Call, dict[str, Valore], Stato]] | None:
+        """Ogni chiamata coi valori che passa; None se per saperlo si dovrebbe ripercorrere una funzione gia' in corso."""
+        radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
+        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
+        for radice, mod in radici.values():
+            in_corso = radice is not None and radice.qual in self._in_corso
+            if in_corso and all(id(e) in self._nati for m, e in chiamate if m is mod):
+                prese += [self._nati[id(e)] for m, e in chiamate if m is mod]   # l'oggetto e' nato poco sopra
+            elif in_corso or (radice is not None and radice.qual in self._ripetute):
+                return None
+            else:
+                prese += self._chiamate_da(radice, mod).get(fn.qual, [])
+        return prese
 
     def _chiamate_da(self, radice: Function | None, mod: Module) -> dict[str, list]:
         """Tutte le chiamate a funzioni del progetto fatte percorrendo quella funzione (o il modulo), con i valori."""

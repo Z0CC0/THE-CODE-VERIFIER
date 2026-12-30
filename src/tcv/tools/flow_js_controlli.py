@@ -8,7 +8,9 @@ non copre tutto il testo) lascia una nota sul dato (vedi flow_deboli), e il mess
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Any
 
 from tcv.tools.flow_base import SQL_TEXT, Param, Source, espressione
 from tcv.tools.flow_controlli import HOST, INDIRIZZO, UN_SITO, VIETATI
@@ -46,7 +48,7 @@ from tcv.tools.flow_js_base import (
     join,
     safe_with,
 )
-from tcv.tools.flow_testi import NIENTE, dalla_parte, messo, prova_inizio, sito_fermo
+from tcv.tools.flow_testi import NIENTE, dalla_parte, in_fila, prova_inizio
 
 # nome del posto -> (cosa si sa, il nodo che lo legge)
 Prove = dict[str, tuple[frozenset, Node]]
@@ -102,6 +104,13 @@ def senza_involucro(node: Node) -> Node:
     return node
 
 
+def _del_tipo(tipo: str | None) -> frozenset:
+    """Cosa prova `typeof x === tipo`."""
+    if tipo in ("number", "boolean", "bigint", "undefined"):
+        return ALL
+    return frozenset({"nosql"}) if tipo == "string" else NIENTE
+
+
 def _anche(vecchie: dict | None, nuove: dict) -> dict:
     return nuove if vecchie is None else {n: comuni(p, nuove[n]) for n, p in vecchie.items() if n in nuove}
 
@@ -109,9 +118,15 @@ def _anche(vecchie: dict | None, nuove: dict) -> dict:
 class ControlliJS:
     """La parte del Walker che legge i controlli. Il Walker mette `an`, `mod`, `fn`, `summary`, `eval`, `callee_name`."""
 
+    an: Any
     mod: Module
     fn: Function | None
+    parent: Any
+    params: set[str]
+    reads: set[tuple]
     summary: Summary
+    eval: Callable[..., Value]
+    callee_name: Callable[..., str | None]
 
     def prepara(self, parent) -> None:
         self.riga = 0
@@ -204,6 +219,17 @@ class ControlliJS:
         testo = self.testo_di(node)
         if testo is not None:
             return [testo]
+        node, mod, mappa = self._elenco_di(node)
+        if node and node[0] == "obj":
+            testi = [p[1] if p[0] == "p" else None for p in node[2]]
+        elif node and node[0] == "arr":
+            testi = [self.testo_di(x[2][0] if mappa and x and x[0] == "arr" and x[2] else x, mod) for x in node[2]]
+        else:
+            return None
+        return [t for t in testi if t is not None] if testi and None not in testi else None
+
+    def _elenco_di(self, node: Node) -> tuple[Node, Module, bool]:
+        """L'elenco dentro Object.keys(x), Object.freeze(x), new Set(x), new Map(x); e se e' una Map (coppie)."""
         node, mod = self.valore_di(node)
         if node and node[0] == "call" and _dotted(node[2]) == "Object.keys" and node[3]:
             node, mod = self.valore_di(node[3][0], mod)
@@ -211,14 +237,7 @@ class ControlliJS:
         node = self._congelato(node)
         if node and node[0] in ("id", "mem"):
             node, mod = self.valore_di(node, mod)
-        if node and node[0] == "obj":
-            chiavi = [p[1] for p in node[2] if p[0] == "p"]
-            return chiavi if chiavi and None not in chiavi and len(chiavi) == len(node[2]) else None
-        if not (node and node[0] == "arr"):
-            return None
-        voci = [(x[2][0] if mappa and x and x[0] == "arr" and x[2] else x) for x in node[2]]
-        testi = [self.testo_di(x, mod) for x in voci]
-        return [t for t in testi if t is not None] if testi and None not in testi else None
+        return node, mod, mappa
 
     def inizio_di(self, node: Node) -> str:
         """Il testo scritto nel codice con cui comincia un'espressione (`"." + dominio`, `.${d}`)."""
@@ -505,9 +524,7 @@ class ControlliJS:
         if not left or not right or _empty(right):
             return {}, {}
         if left[0] == "un" and left[2] == "typeof":
-            tipo = _text(right)
-            prove = ALL if tipo in ("number", "boolean", "bigint", "undefined") else frozenset({"nosql"}) if tipo == "string" else NIENTE
-            return self.su(left[3], prove, env), {}
+            return self.su(left[3], _del_tipo(_text(right)), env), {}
         if left[0] == "call" and left[2][0] == "mem" and self._e_ip(left, env):   # ipaddr.parse(address).range() !== "unicast"
             return self._guards_ip(left, env)
         nome = self._solo_il_nome(left, right, env) or self._solo_il_nome(right, left, env)
@@ -522,13 +539,14 @@ class ControlliJS:
                 return {}, {}
             di_sito = testo is not None and (s.parte in ("host", "ip") or self._nome_di_sito(s))
             return self._su_soggetto(s, ALL), self._su_soggetto(s, frozenset({self.nota("siti-vietati")})) if di_sito else {}
-        if right[0] not in ("id", "mem", "call", "tpl", "bin") or _has_function(right):
-            return {}, {}
-        # equal to a value computed by the program from its own data
-        other = self.eval(right, env)
-        if (other.name and other.name.startswith("@")) or any(isinstance(o, Source) for o in other.labels):
-            return {}, {}
-        return self._su_soggetto(s, ALL), {}
+        return (self._su_soggetto(s, ALL) if self._del_programma(right, env) else {}), {}
+
+    def _del_programma(self, node: Node, env: Env) -> bool:
+        """A value computed by the program from its own data."""
+        if node[0] not in ("id", "mem", "call", "tpl", "bin") or _has_function(node):
+            return False
+        v = self.eval(node, env)
+        return not (v.name and v.name.startswith("@")) and not any(isinstance(o, Source) for o in v.labels)
 
     def _solo_il_nome(self, left: Node, right: Node, env: Env) -> Prove | None:
         """path.basename(x) === x: x e' solo un nome; path.dirname(p) === CARTELLA: dopo la cartella c'e' solo un nome."""
@@ -860,20 +878,7 @@ class ControlliJS:
     # ------------------------------------------------------------- testi composti
     def componi(self, pezzi: list[str | Value]) -> Value:
         """Un testo fatto di pezzi in fila: ogni dato vale per il punto in cui finisce."""
-        prima = ""
-        dati: list[Value] = []
-        fermo: bool | str | None = None   # il sito dell'indirizzo non viene da fuori
-        for p in pezzi:
-            if isinstance(p, str):
-                prima += p
-                continue
-            p = p.plain()
-            if fermo is None:
-                fermo = sito_fermo(prima, bool(p.labels))
-            elif fermo == "forse":
-                fermo = prima.split(" x ")[-1][:1] in tuple("/?#:") or all(CON_BARRA in c for c, _ in p.labels.values())
-            dati.append(p.prove(lambda c, prima=prima: messo(c, prima, self.mod.path, self.riga) | {"nosql"}) if p.labels else p)
-            prima += " x "
+        prima, dati, fermo = in_fila(pezzi, self.mod.path, self.riga, frozenset({"nosql"}))
         if fermo in (None, "forse") and re.match(r"(?i)https?://[^/\s]+[/?#]", prima) and " x " not in prima.split("/")[2]:
             fermo = True
         v = join(dati)

@@ -224,7 +224,3 @@ def elenco_di_classi(c: Class) -> str:
            for n in ast.walk(corpo)):   # return AMMESSE[(modulo, nome)]
         return "elenco"
     return "modulo" if modulo in visti else "niente"
-
-
-def nome_base(e: ast.expr | None) -> str:
-    return (_dotted(e) or "").split(".")[-1]

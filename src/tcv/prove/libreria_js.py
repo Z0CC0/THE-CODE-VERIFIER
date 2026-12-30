@@ -609,16 +609,16 @@ def _replace(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore]
     speciali = {x for x in messi if not x.isalnum()}
     prove = [p if p.come == "senza" else replace(p, come="caratteri", simboli="".join(sorted({*p.simboli, *speciali})))
              for p in prove_da_vietati(modello, motivo) if _resta(p, messi, ("caratteri", "numero"))]
-    out = []
-    for a in base:
-        solo = frozenset({a})
-        if _inerte(a):
-            out.append(solo if testo_scritto(a) is None else provato("scritto"))
-            continue
-        vecchie = [p for x in a if isinstance(x, Dato) for p in x.prove] if len(a) == 1 else []
-        tiene = [p for p in vecchie if _resta(p, messi, ("caratteri", "nome"))]
-        out.append(dato(next(iter(c.nuovo()))[0].chi, *dict.fromkeys([*tiene, *prove]), testo=True))
-    return unione(out)
+    return unione(_dopo_replace(c, a, messi, prove) for a in base)
+
+
+def _dopo_replace(c: CamminoJs, a, messi: set[str], prove: list[Prova]) -> Valore:
+    """Uno dei valori possibili del testo, dopo la sostituzione."""
+    if _inerte(a):
+        return frozenset({a}) if testo_scritto(a) is None else provato("scritto")
+    vecchie = [p for x in a if isinstance(x, Dato) for p in x.prove] if len(a) == 1 else []
+    tiene = [p for p in vecchie if _resta(p, messi, ("caratteri", "nome"))]
+    return dato(next(iter(c.nuovo()))[0].chi, *dict.fromkeys([*tiene, *prove]), testo=True)
 
 
 def _tutti_i_segni(modello: str) -> bool:

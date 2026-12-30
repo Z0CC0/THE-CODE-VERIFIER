@@ -92,6 +92,10 @@ def comuni(a: frozenset, b: frozenset) -> frozenset:
     return out | frozenset(di_una) if di_una else out
 
 
+def _senza_limite(prove: frozenset, tipo: str, segno: str) -> bool:
+    return tipo in prove and segno not in prove
+
+
 def unite(prima: frozenset, nuove: frozenset) -> frozenset:
     """Le prove di un dato dopo un altro controllo o un'altra protezione."""
     if nuove <= prima:
@@ -99,20 +103,23 @@ def unite(prima: frozenset, nuove: frozenset) -> frozenset:
     if LETTO in nuove and CARICATO in prima:   # il contenuto del file caricato: tutto da controllare
         return nuove - {LETTO}
     out = prima | nuove
-    for tipo, segno in _LIMITI:
-        if segno in out and ((tipo in prima and segno not in prima) or (tipo in nuove and segno not in nuove)):
-            out -= {segno}
+    out -= {segno for tipo, segno in _LIMITI if _senza_limite(prima, tipo, segno) or _senza_limite(nuove, tipo, segno)}
     if RISOLTO in prima and any(isinstance(p, Debole) and p.se_risolto for p in nuove):
         out = frozenset(p for p in out if not (isinstance(p, Debole) and p.se_risolto)) | {"path"}
     if UNITO in nuove and SENZA_PUNTI in prima:   # in quest'ordine: dopo path.join i ".." non si vedono piu'
         out |= {"path"}
     if UNITO in prima:
-        tardi, solo_punti = _PERCHE["punti-tardi"][1], _PERCHE["solo-punti"][1]
-        out = frozenset(Debole(p.tipi, tardi, p.file, p.riga) if isinstance(p, Debole) and p in nuove and p.testo == solo_punti else p
-                        for p in out)
+        out = frozenset(_punti_tardi(p) if p in nuove else p for p in out)
     if REDIRECT_PARTI <= out:
         out |= {"redirect"}
     return out | {"path"} if PERCORSO_PARTI <= out or _intero(out) else out
+
+
+def _punti_tardi(p: object) -> object:
+    """I ".." cercati dopo path.join: la nota dice che e' tardi, non che manca la barra."""
+    if isinstance(p, Debole) and p.testo == _PERCHE["solo-punti"][1]:
+        return Debole(p.tipi, _PERCHE["punti-tardi"][1], p.file, p.riga)
+    return p
 
 
 def risolto(prove: frozenset) -> frozenset:
@@ -274,6 +281,13 @@ def protezione(funzione: str, vale: Iterable[str], file: str, riga: int) -> froz
     testo = M_("{funzione} protegge {cosa}: qui serve un'altra protezione, perche' contano altri caratteri",
                funzione=funzione, cosa=_PROTEGGE[per])
     return vale | {Debole(TUTTI_I_TESTI - vale, testo, file, riga)}
+
+
+def racconto(dove: tuple[str, str, int], origine, passi: Iterable, prove: Iterable, perche: Testo) -> tuple[Testo, list]:
+    """Il messaggio di un risultato e il suo percorso: da dove entra il dato (`origine`), dove passa, dove viene usato."""
+    tipo, file, riga = dove
+    testo = messaggio(M_("Dati esterni ({cosa}) {perche}", cosa=origine.what, perche=perche), tipo, prove, file)
+    return testo, [(origine.path, origine.line, M_("entra: {cosa}", cosa=origine.what)), *passi, (file, riga, M_("usati qui"))]
 
 
 def messaggio(base: Testo, tipo: str, prove: Iterable, file: str) -> Testo:

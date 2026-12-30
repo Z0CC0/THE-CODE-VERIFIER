@@ -486,17 +486,17 @@ class Cammino:
             return
         if isinstance(test.left, ast.Call) and len(test.left.args) == 1 and _dotted(test.left.func) == "type":
             formule.nodo_ammesso(self, test.left.args[0], destra, test, stato)
-        if all(isinstance(a, Elenco) and testi(a.chiavi if a.chiavi is not None else a.elementi) is not None for a in destra):
+        if all(isinstance(a, Elenco) and testi(_voci(a)) is not None for a in destra):
             nome = _dotted(destro if not isinstance(destro, ast.Call) else destro.func) or ""
             testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if nome else \
                 M_("controllato su un elenco fisso di valori")
-            ammessi = unione(a.chiavi if a.chiavi is not None else a.elementi for a in destra if isinstance(a, Elenco))
+            ammessi = unione(_voci(a) for a in destra if isinstance(a, Elenco))
             self.prova_su(test.left, Prova("elenco", (self.perche(test, testo),), con_il_vuoto(ammessi)), stato)
-        elif len(destra) == 1 and isinstance(a := next(iter(destra)), Elenco) and a.chiavi is None:
-            for x in a.elementi if len(a.elementi) == 1 else ():   # `nome in os.listdir(BASE)`: e' uno di quei nomi
-                for p in x[0].prove if isinstance(x, tuple) and len(x) == 1 and isinstance(x[0], Dato) else ():
-                    if p.come == "nome":
-                        self.prova_su(test.left, p, stato)
+        elif len(destra) == 1 and isinstance(a := next(iter(destra)), Elenco) and a.chiavi is None and len(a.elementi) == 1:
+            x = next(iter(a.elementi))   # `nome in os.listdir(BASE)`: e' uno di quei nomi
+            for p in x[0].prove if isinstance(x, tuple) and len(x) == 1 and isinstance(x[0], Dato) else ():
+                if p.come == "nome":
+                    self.prova_su(test.left, p, stato)
 
     def _non_contiene(self, test: ast.Compare, destro: ast.expr, stato: Stato) -> None:
         """`".." not in nome`, `"/" not in nome`."""
@@ -699,8 +699,9 @@ class Cammino:
         if not isinstance(g, (ast.GeneratorExp, ast.ListComp)) or len(g.generators) != 1:
             return
         giro = g.generators[0]
-        dentro: Stato | None = stato.copia()
-        self.assegna(giro.target, self._fresco(elementi_di(self.val(giro.iter, stato))), dentro)
+        inizio = stato.copia()
+        self.assegna(giro.target, self._fresco(elementi_di(self.val(giro.iter, stato))), inizio)
+        dentro: Stato | None = inizio
         for test in giro.ifs:
             dentro = self.raffina(test, dentro, True) if dentro is not None else None
         if dentro is not None:
@@ -973,6 +974,11 @@ def _con_prova(a, p: Prova):
 def con_il_vuoto(ammessi: Valore) -> str:
     """Il segno delle prove di un elenco che ammette anche il testo vuoto o None."""
     return "vuoto" if {"", "None"} & set(testi(ammessi) or ()) else ""
+
+
+def _voci(a: Elenco) -> Valore:
+    """Cio' con cui `x in elenco` confronta: le chiavi di un dizionario, gli elementi degli altri."""
+    return a.elementi if a.chiavi is None else a.chiavi
 
 
 def _mutabile(v: Valore) -> bool:

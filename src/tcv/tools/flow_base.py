@@ -83,7 +83,7 @@ class Value:
 
     def map(self, change) -> Value:
         """Apply `change(origin, clean, trace)` to every origin; None drops it."""
-        labels = dict((r[0], (r[1], r[2])) for r in (change(o, c, t) for o, (c, t) in self.labels.items()) if r)
+        labels = {r[0]: (r[1], r[2]) for o, (c, t) in self.labels.items() if (r := change(o, c, t))}
         return Value(labels, self.cls, self.sql, tuple(v.map(change) for v in self.items) if self.items else None,
                      self.keys.map(change) if self.keys else None,
                      {k: v.map(change) for k, v in self.fields.items()} if self.fields is not None else None,
@@ -92,6 +92,10 @@ class Value:
     def prove(self, cambia: Callable[[frozenset], frozenset]) -> Value:
         """Le prove di ogni dato, cambiate."""
         return self.map(lambda o, c, t: (o, cambia(c), t))
+
+    def dice_qualcosa(self) -> bool:
+        return bool(self.labels or self.cls or self.sql or self.html or self.items or self.keys or self.parte
+                    or self.fields is not None)
 
     def plain(self) -> Value:
         """The value once it is mixed into something else."""
@@ -103,26 +107,29 @@ class Value:
 
 
 def join(values: Iterable[Value]) -> Value:
-    values = [v for v in values if v.labels or v.cls or v.sql or v.html or v.items or v.keys or v.parte or v.fields is not None]
+    values = [v for v in values if v.dice_qualcosa()]
     if not values:
         return Value()
     if len(values) == 1:   # il caso di quasi sempre: una copia
         v = values[0]
         return Value(dict(v.labels), v.cls, v.sql, v.items or None, v.keys, None if v.fields is None else dict(v.fields),
                      v.html, v.parte)
-    out = Value()
-    for v in values:
-        for origin, (clean, trace) in v.labels.items():
-            old = out.labels.get(origin)
-            out.labels[origin] = (clean, trace) if old is None else (comuni(clean, old[0]), old[1])
-        out.cls = out.cls or v.cls
-        out.sql = out.sql or v.sql
-        out.html = out.html or v.html
+    out = Value(_join_labels(values), next((v.cls for v in values if v.cls), None), any(v.sql for v in values),
+                html=any(v.html for v in values))
     known = [v for v in values if v.labels or v.items or v.keys or v.fields is not None]
     out.items, out.keys = _join_shapes(known)
     out.fields = _join_fields(known)
     parti = [v.parte for v in values if v.labels or v.parte]
     out.parte = parti[0] if parti and all(p == parti[0] for p in parti) else None
+    return out
+
+
+def _join_labels(values: list[Value]) -> dict[Origin, tuple[frozenset, tuple[Step, ...]]]:
+    out: dict[Origin, tuple[frozenset, tuple[Step, ...]]] = {}
+    for v in values:
+        for origin, (clean, trace) in v.labels.items():
+            old = out.get(origin)
+            out[origin] = (clean, trace) if old is None else (comuni(clean, old[0]), old[1])
     return out
 
 
@@ -205,7 +212,7 @@ class Module:
     package: bool
     imports: dict[str, str] = field(default_factory=dict)
     texts: dict[str, str] = field(default_factory=dict)  # constant strings of the module
-    valori: dict[str, list[ast.expr]] = field(default_factory=dict)  # top level: everything a name is assigned
+    valori: dict[str, list[ast.expr | None]] = field(default_factory=dict)  # top level: everything a name is assigned
     chiamate: list[ast.Call] = field(default_factory=list)  # le chiamate con almeno un valore, in tutto il file
 
 
@@ -267,7 +274,10 @@ def nodi(radice: ast.AST) -> list[ast.AST]:
     """Il nodo e tutti quelli sotto, nell'ordine di ast.walk: gli alberi interi si percorrono spesso, e cosi' costa la
     meta'."""
     out = [radice]
-    for n in out:   # la lista cresce mentre la si legge
+    letti = 0
+    while letti < len(out):   # la lista cresce mentre la si legge
+        n = out[letti]
+        letti += 1
         if type(n) in _FOGLIE:
             continue
         for campo in n._fields:
@@ -279,7 +289,7 @@ def nodi(radice: ast.AST) -> list[ast.AST]:
     return out
 
 
-def _riga_di_comando(fn: ast.AST) -> set[str]:
+def _riga_di_comando(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """I parametri che stanno al posto di sys.argv: `def main(argv=None)` con `argv = sys.argv[1:] if argv is None else
     argv`, `argv or sys.argv[1:]`, `parser.parse_args(argv)`. Chi li riempie da' una riga di comando al programma: aprire
     il file che chiede e' cio' che il programma fa, come quando la scrive l'utente."""
@@ -287,10 +297,11 @@ def _riga_di_comando(fn: ast.AST) -> set[str]:
     vuoti = {a.arg for a, d in zip(reversed([*args.posonlyargs, *args.args]), reversed(args.defaults), strict=False)
              if isinstance(d, ast.Constant) and d.value is None}
 
-    def parla(dove: list[ast.AST], cosa: str) -> bool:
+    def parla(dove: Iterable[ast.AST], cosa: str) -> bool:
         return any(_dotted(x) == cosa for n in dove for x in nodi(n) if isinstance(x, (ast.Name, ast.Attribute)))
 
-    out = set()
+    out: set[str] = set()
+    dove: list
     for n in nodi(fn) if vuoti else ():
         if isinstance(n, ast.IfExp):
             nome, dove = n.test, [n.body, n.orelse]
@@ -614,24 +625,35 @@ def caratteri_ammessi(corpo: str) -> str:
 _RADICE_SOLA = re.compile(r"^\\?/(?:\(\?!\[?(?:\\?/)|\[\^[^\]]*/|\[(?!\^)[^\]/]*\]|[\w])")   # ^/(?!/), ^/[^/], ^/[a-z], ^/ordini
 
 
+def _un_segno_vietato(modello: str, file: str, riga: int,
+                      sicuri: Callable[[str], frozenset]) -> tuple[frozenset, frozenset]:
+    """`re.search(r"[;&|]", x)`: se non lo trova restano tutti gli altri segni."""
+    try:
+        rx = re.compile(modello)
+    except re.error:
+        return frozenset(), frozenset()
+    resto = "".join(c for c in map(chr, range(32, 127)) if not rx.search(c))
+    return frozenset(), sicuri(resto) | {debole("elenco-vietati", file, riga)}
+
+
+def _estremi(modello: str, copre: str) -> tuple[str, bool, bool]:
+    """L'espressione senza ^ e $, e se il testo e' guardato dall'inizio e fino in fondo."""
+    corpo, inizio, fine = _ancore(modello)
+    if copre != "tutto" and (inizio or fine) and _alternative_fuori(corpo):
+        inizio = fine = False
+    return corpo, inizio or copre in ("tutto", "inizio"), fine or copre == "tutto"
+
+
 def espressione(modello: str, copre: str, piu_righe: bool, file: str, riga: int,
                 sicuri: Callable[[str], frozenset]) -> tuple[frozenset, frozenset]:
     """Cosa si sa del testo quando l'espressione regolare lo trova e quando non lo trova. `copre`: "tutto"
     (fullmatch), "inizio" (match) o "pezzo" (search, test). `sicuri(simboli)`: le operazioni per cui un testo di
     lettere, cifre e quei simboli e' innocuo."""
     if copre == "pezzo" and ONE_CHAR.fullmatch(modello):
-        try:
-            rx = re.compile(modello)
-        except re.error:
-            return frozenset(), frozenset()
-        resto = "".join(c for c in map(chr, range(32, 127)) if not rx.search(c))
-        return frozenset(), sicuri(resto) | {debole("elenco-vietati", file, riga)}
-    corpo, inizio, fine = _ancore(modello)
-    if copre != "tutto" and (inizio or fine) and _alternative_fuori(corpo):
-        inizio = fine = False
-    inizio, fine = inizio or copre in ("tutto", "inizio"), fine or copre == "tutto"
+        return _un_segno_vietato(modello, file, riga, sicuri)
+    corpo, inizio, fine = _estremi(modello, copre)
     falso = frozenset() if inizio or fine else frozenset({debole("elenco-vietati", file, riga)})
-    vero = frozenset()
+    vero: frozenset = frozenset()
     if inizio and piu_righe and copre == "pezzo":
         return frozenset({debole("piu-righe", file, riga)}), falso
     if inizio:

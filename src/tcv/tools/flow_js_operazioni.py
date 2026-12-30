@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from tcv.lingua import M_
 from tcv.models import Severity
-from tcv.tools.flow_deboli import IN_JSON, QUOTATO, SOLO_TESTO, debole
+from tcv.tools.flow_deboli import IN_JSON, QUOTATO, SOLO_TESTO, Debole, debole
 from tcv.tools.flow_js_base import (
     QUERY_SQL,
     REQUEST,
     RESPONSE,
     Env,
     Function,
+    Module,
     Node,
     Value,
     _dotted,
@@ -298,6 +301,13 @@ def _nomina(nodo: object, nomi: set[str]) -> bool:
 
 
 class OperazioniJS:
+    """La parte del Walker con le operazioni pericolose. Il resto (`an`, `mod`, `nota`...) lo mettono il Walker e i controlli."""
+
+    an: Any
+    mod: Module
+    nota: Callable[..., Debole]
+    sink_value: Callable[..., None]
+
     # ------------------------------------------------------------------ sinks
     def check_sinks(self, line: int, full: str, method: str | None, owner: Value | None, owner_node: Node,
                     args: list[Value], arg_nodes: list, is_new: bool, env: Env) -> None:

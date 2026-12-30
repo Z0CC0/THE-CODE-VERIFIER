@@ -28,6 +28,26 @@ NIENTE: frozenset = frozenset()
 ATTRIBUTI_INDIRIZZO = {"href", "src", "action", "formaction", "xlink:href", "data", "poster"}
 
 
+def in_fila(pezzi: list, file: str, riga: int, altre: frozenset = NIENTE) -> tuple[str, list, bool | str | None]:
+    """Un testo fatto di pezzi in fila, testi scritti nel codice e dati: il testo coi dati al posto di ` x `, i dati con
+    cio' che vale nel punto in cui finisce ognuno, e se il sito dell'indirizzo non viene da fuori."""
+    prima = ""
+    dati: list = []
+    fermo: bool | str | None = None
+    for p in pezzi:
+        if isinstance(p, str):
+            prima += p
+            continue
+        p = p.plain()
+        if fermo is None:
+            fermo = sito_fermo(prima, bool(p.labels))
+        elif fermo == "forse":
+            fermo = prima.split(" x ")[-1][:1] in tuple("/?#:") or all(CON_BARRA in c for c, _ in p.labels.values())
+        dati.append(p.prove(lambda c, prima=prima: messo(c, prima, file, riga) | altre) if p.labels else p)
+        prima += " x "
+    return prima, dati, fermo
+
+
 def prova_inizio(testo: str, di_sito: bool, file: str, riga: int) -> tuple[frozenset, frozenset]:
     """Cosa prova `x.startswith(testo)` quando e' vero e quando e' falso."""
     if di_sito:

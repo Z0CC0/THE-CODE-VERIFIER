@@ -11,7 +11,9 @@ from __future__ import annotations
 import ast
 import re
 import string
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from tcv.tools.flow_base import (
     ALL,
@@ -52,7 +54,7 @@ from tcv.tools.flow_deboli import (
     resto,
     unite,
 )
-from tcv.tools.flow_testi import NIENTE, dalla_parte, messo, prova_inizio, sito_fermo
+from tcv.tools.flow_testi import NIENTE, dalla_parte, in_fila, prova_inizio
 
 Prove = dict[str, frozenset]
 
@@ -149,10 +151,13 @@ def una_delle(tante: list[Prove]) -> Prove:
 class Controlli:
     """La parte del Walker che legge i controlli. Il Walker mette `an`, `mod`, `fn`, `summary`, `eval`, `resolve`."""
 
-    an: object
+    an: Any
     mod: Module
     fn: Function | None
     summary: Summary
+    reads: set[tuple]
+    eval: Callable[..., Value]
+    resolve: Callable[..., str | None]
 
     def prepara(self) -> None:
         self.env: Env = {}
@@ -226,12 +231,8 @@ class Controlli:
         e, mod = self.valore_di(e, mod, passi)
         if isinstance(e, ast.Constant):
             return e.value if isinstance(e.value, str) else e.value.decode("latin-1") if isinstance(e.value, bytes) else None
-        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
-            a, b = self.testo_di(e.left, mod, passi + 1), self.testo_di(e.right, mod, passi + 1)
-            return None if a is None or b is None else a + b
-        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mod):   # "\\u%04x" % ord(c)
-            modello, segno = self.testo_di(e.left, mod, passi + 1) or "", self._numero_di(e.right, mod, passi)
-            return modello % segno if segno is not None and re.fullmatch(r"[^%]*%0?\d?[xXdo][^%]*", modello) else None
+        if isinstance(e, ast.BinOp):
+            return self._testo_di_due(e, mod, passi)
         if isinstance(e, ast.JoinedStr):
             pezzi = [self._pezzo_di_testo(x, mod, passi) if isinstance(x, ast.FormattedValue) else self.testo_di(x, mod, passi + 1) for x in e.values]
             return None if any(p is None for p in pezzi) else "".join(p or "" for p in pezzi)
@@ -239,6 +240,16 @@ class Controlli:
             return "/"
         if isinstance(e, ast.Call) and _dotted(e.func) == "chr" and len(e.args) == 1 and isinstance(e.args[0], ast.Constant):
             return chr(e.args[0].value) if isinstance(e.args[0].value, int) and 0 <= e.args[0].value < 0x110000 else None
+        return None
+
+    def _testo_di_due(self, e: ast.BinOp, mod: Module, passi: int) -> str | None:
+        """`"a" + "b"`, `"%04x" % ord(c)`."""
+        if isinstance(e.op, ast.Add):
+            a, b = self.testo_di(e.left, mod, passi + 1), self.testo_di(e.right, mod, passi + 1)
+            return None if a is None or b is None else a + b
+        if isinstance(e.op, ast.Mod):
+            modello, segno = self.testo_di(e.left, mod, passi + 1) or "", self._numero_di(e.right, mod, passi)
+            return modello % segno if segno is not None and re.fullmatch(r"[^%]*%0?\d?[xXdo][^%]*", modello) else None
         return None
 
     def _pezzo_di_testo(self, x: ast.FormattedValue, mod: Module, passi: int) -> str | None:
@@ -676,8 +687,7 @@ class Controlli:
         if modulo:
             if len(test.args) < 2:
                 return {}, {}
-            modello, su = test.args[0], test.args[1]
-            extra = test.args[2:]
+            modello, su, extra = test.args[0], test.args[1], test.args[2:]
         else:
             compilata, _ = self.valore_di(func.value)
             if not (isinstance(compilata, ast.Call) and (_dotted(compilata.func) or "").endswith("compile") and compilata.args):
@@ -853,20 +863,7 @@ class Controlli:
     # ------------------------------------------------------------- testi composti
     def componi(self, pezzi: list[str | Value]) -> Value:
         """Un testo fatto di pezzi in fila: ogni dato vale per il punto in cui finisce."""
-        prima = ""
-        dati: list[Value] = []
-        fermo: bool | None = None   # il sito dell'indirizzo non viene da fuori
-        for p in pezzi:
-            if isinstance(p, str):
-                prima += p
-                continue
-            p = p.plain()
-            if fermo is None:
-                fermo = sito_fermo(prima, bool(p.labels))
-            elif fermo == "forse":
-                fermo = prima.split(" x ")[-1][:1] in tuple("/?#:") or all(CON_BARRA in c for c, _ in p.labels.values())
-            dati.append(p.prove(lambda c, prima=prima: messo(c, prima, self.mod.path, self.riga)) if p.labels else p)
-            prima += " x "
+        prima, dati, fermo = in_fila(pezzi, self.mod.path, self.riga)
         v = join(dati)
         if fermo is True:
             v = v.cleaned({"url", "redirect", PROTOCOLLO} if re.match(r"(?i)https?:", prima) else {"url", "redirect", CON_BARRA})

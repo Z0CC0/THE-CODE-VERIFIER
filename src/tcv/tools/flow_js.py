@@ -49,9 +49,9 @@ from tcv.tools.flow_deboli import (
     Debole,
     comuni,
     debole,
-    messaggio,
     note,
     per_chi_chiama,
+    racconto,
     unite,
 )
 from tcv.tools.flow_js_base import (
@@ -258,31 +258,37 @@ class Analysis:
         self.proto_guard: dict[int, bool] = {}  # funzione -> si difende gia' dalla prototype pollution
         self.deadline = float("inf")
         self.steps = 0
-        handlers: list[Function] = []
-        for path, data in files.items():
-            mod = Module(path, data.get("b") or [], direttive=data.get("d") or [])
-            self.modules[path] = mod
-            for i, f in enumerate(data.get("f") or []):
-                name, flags, parent, cls, kind, static, params, body, line, *altro = f
-                fid = f"{path}#{i}"
-                self.functions[fid] = Function(
-                    fid, mod, name, bool(flags & 2), f"{path}#{parent}" if parent >= 0 else None,
-                    f"{path}#c{cls}" if cls >= 0 else None, kind or "", bool(static), params or [], body or [], line,
-                    altro[0] if altro else None, bool(flags & 16))
-                if flags & 8 and parent < 0 and name:
-                    handlers.append(self.functions[fid])
-            for i, c in enumerate(data.get("c") or []):
-                self._class(f"{path}#c{i}", mod, c)
+        handlers = [f for path, data in files.items() for f in self._file(path, data)]
         for mod in self.modules.values():
             self._prepass(mod)
         librerie = set().union(*(m.librerie for m in self.modules.values())) if self.modules else set()
         self.mongo = bool(librerie & MONGO) and not librerie & MONGO_PULITO
         self.pipe = any(imp[1] in ("@nestjs/common.ValidationPipe", "nestjs-zod.ZodValidationPipe")
                         for m in self.modules.values() for imp in m.imports.values() if imp[0] == "lib")
+        self._dalla_finestra(handlers)
+
+    def _file(self, path: str, data: dict) -> list[Function]:
+        """Le funzioni e le classi di un file; restituisce quelle che ricevono un evento di ipcMain."""
+        mod = self.modules[path] = Module(path, data.get("b") or [], direttive=data.get("d") or [])
+        handlers: list[Function] = []
+        for i, f in enumerate(data.get("f") or []):
+            name, flags, parent, cls, kind, static, params, body, line, *altro = f
+            fid = f"{path}#{i}"
+            self.functions[fid] = Function(
+                fid, mod, name, bool(flags & 2), f"{path}#{parent}" if parent >= 0 else None,
+                f"{path}#c{cls}" if cls >= 0 else None, kind or "", bool(static), params or [], body or [], line,
+                altro[0] if altro else None, bool(flags & 16))
+            if flags & 8 and parent < 0 and name:
+                handlers.append(self.functions[fid])
+        for i, c in enumerate(data.get("c") or []):
+            self._class(f"{path}#c{i}", mod, c)
+        return handlers
+
+    def _dalla_finestra(self, handlers: list[Function]) -> None:
+        """export function f(event: IpcMainInvokeEvent, ...): registered by ipcMain.handle somewhere, the other
+        parameters come from the page (plugins of Vencord, tables of handlers)."""
         exported = {path: _exported_names(mod.body) for path, mod in self.modules.items()}
         for fn in handlers:
-            # export function f(event: IpcMainInvokeEvent, ...): registered by ipcMain.handle somewhere, the other
-            # parameters come from the page (plugins of Vencord, tables of handlers)
             if fn.name in exported[fn.module.path]:
                 src = Value({Source("ipc", M_("messaggio dalla finestra (parametri di {nome})", nome=fn.name),
                                     fn.module.path, fn.line): (frozenset(), ())})
@@ -428,14 +434,15 @@ class Analysis:
                 continue
             if st[0] == "exp" and d[0] == "fndecl" and d[3]:
                 found.append((d[3], f"{mod.path}#{d[2]}"))
-            elif st[0] == "exp" and d[0] == "var":
-                found += [(p[2], f) for p, init in d[2] if p and p[0] == "id" and (f := fid_of(init))]
-            elif st[0] == "expdef" and d[0] == "obj":     # export default { async fetch(request, env) {...} }
-                found += [("GET", f) for p in d[2] if p[0] == "p" and p[1] == "fetch" and (f := fid_of(p[3]))]
-            elif st[0] == "expdef" and (f := fid_of(d)):
-                found.append(("default", f))
-            elif st[0] == "expr" and d[0] == "assign" and (_dotted(d[3]) or "").startswith(("exports.", "module.exports.")) and (f := fid_of(d[4])):
-                found.append(((_dotted(d[3]) or "").rpartition(".")[2], f))
+                continue
+            offerti: list[tuple[str, Node]] = []
+            if st[0] == "exp" and d[0] == "var":
+                offerti = [(p[2], init) for p, init in d[2] if p and p[0] == "id"]
+            elif st[0] == "expdef":     # export default { async fetch(request, env) {...} }
+                offerti = [("GET", p[3]) for p in d[2] if p[0] == "p" and p[1] == "fetch"] if d[0] == "obj" else [("default", d)]
+            elif st[0] == "expr" and d[0] == "assign" and (_dotted(d[3]) or "").startswith(("exports.", "module.exports.")):
+                offerti = [((_dotted(d[3]) or "").rpartition(".")[2], d[4])]
+            found += [(nome, f) for nome, nodo in offerti if (f := fid_of(nodo))]
         return found
 
     # ------------------------------------------------------------ fixed point
@@ -1777,10 +1784,7 @@ def analyze(files: dict[str, dict], resolver: Resolver | None = None,
     out = []
     for (kind, path, line), (origin, trace, deboli) in sorted(an.hits.items(), key=lambda x: x[0]):
         dopo = an.dopo.get((kind, path, line))
-        testo = messaggio(M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), kind,
-                          [*deboli, *([dopo] if dopo else [])], path)
-        steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace,
-                 (path, line, M_("usati qui"))]
+        testo, steps = racconto((kind, path, line), origin, trace, [*deboli, *([dopo] if dopo else [])], MESSAGE[kind])
         paths = {p for p, _, _ in steps}
         out.append(Finding(
             tool="flow-js", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who],

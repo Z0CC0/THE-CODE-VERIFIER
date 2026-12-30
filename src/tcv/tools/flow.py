@@ -96,9 +96,9 @@ from tcv.tools.flow_deboli import (
     comuni,
     debole,
     decodificato,
-    messaggio,
     note,
     protezione,
+    racconto,
     risolto,
     unite,
 )
@@ -1148,7 +1148,7 @@ class Walker(Controlli):
             return _field(v, key)
         parte = v.parte
         if parte is not None and parte.che == "indirizzo":   # urlsplit(x)[1]
-            parte = Parte({0: "schema", 1: "host", 2: "percorso"}.get(i, "resto"), parte.di)
+            parte = Parte({0: "schema", 1: "host", 2: "percorso"}.get(i if isinstance(i, int) else -1, "resto"), parte.di)
         return Value(v.labels, sql=v.sql, html=v.html, parte=parte)
 
     def _e_tuple(self, e: ast.Tuple, env: Env) -> Value:
@@ -1199,7 +1199,7 @@ class Walker(Controlli):
                 return self.an.globals[name]
         return Value()
 
-    def source(self, who: str, what: str, node: ast.expr) -> Value:
+    def source(self, who: str, what: str, node: ast.expr | ast.stmt) -> Value:
         return Value({Source(who, what, self.mod.path, node.lineno): (frozenset(), ())})
 
     def resolve(self, node: ast.expr, env: Env) -> str | None:
@@ -2021,9 +2021,7 @@ def analyze(sources: dict[str, str], solo_qui=None) -> tuple[list[Finding], Anal
     out = []
     for (kind, path, line), (origin, trace, deboli) in sorted(an.hits.items(), key=lambda x: x[0]):
         dopo = an.dopo.get((kind, path, line))
-        testo = messaggio(M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), kind,
-                          [*deboli, *([dopo] if dopo else [])], path)
-        steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace, (path, line, M_("usati qui"))]
+        testo, steps = racconto((kind, path, line), origin, trace, [*deboli, *([dopo] if dopo else [])], MESSAGE[kind])
         files = {p for p, _, _ in steps}
         # The message has no line numbers of its own: they are in the trace.
         f = Finding(
@@ -2053,7 +2051,7 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
     ascolti: list = []  # letti alla prima richiesta web trovata: cercare gli avvii dei server costa
     visti: dict[str, Testo | None] = {}
 
-    def motivo(rel: str):
+    def del_server(rel: str):
         if rel not in visti:
             if not ascolti:
                 ascolti.append(Ascolti(ctx.root, ctx.files, sources, ctx.is_test_path))
@@ -2063,7 +2061,7 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
                 "{dove}): dalla rete non si raggiunge", host=", ".join(dict.fromkeys(a.host for a in avvii)),
                 dove=", ".join(a.dove for a in avvii[:3]) + (f" (+{len(avvii) - 3})" if len(avvii) > 3 else ""))
         return visti[rel]
-    return motivo
+    return del_server
 
 
 # Gli import di un file letti senza analizzarlo (vicini(): costa poco anche su centinaia di file)

@@ -600,7 +600,7 @@ def _nuova(cartelle) -> Path:
 # ------------------------------------------------------------------ le impronte
 IMPRONTE = {
     "commands_json": "bfb5c8d0b3348e8a",
-    "ascolto": "aa3f906c552d45b1",
+    "ascolto": "94aac21eb8630689",
     "aggiorna": "7920b342c5de6360",
     "comando": "7e2ccd4cd3a41023",
     "spotbugs": "496d985911d2b9ce",

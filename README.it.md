@@ -2,6 +2,8 @@
 
 English: [README.md](README.md)
 
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" height="50"></picture></a>
+
 Orchestratore di analisi statica. Lancia piu' scanner, poi **filtra il rumore usando il contesto del progetto** e produce un report con un punteggio pesato sulla gravita'.
 
 Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv status`. Per le domande su migliaia di risultati c'e' `tcv py`: uno script con SQL in sola lettura, e nella conversazione entra solo la risposta. Dalla 1.1.6 comandi, parametri e campi hanno nomi inglesi (`findings.list severity=high`, `settings.change fail_on=high`); quelli italiani di prima (`risultati.list gravita=high`, `settings.cambia soglia=high`) restano accettati.

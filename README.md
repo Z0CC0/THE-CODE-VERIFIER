@@ -2,6 +2,8 @@
 
 Italiano: [README.it.md](README.it.md)
 
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" height="50"></picture></a>
+
 A static analysis orchestrator. It runs several scanners, then **filters out the noise using the project's context** and produces a report with a score weighted by severity.
 
 To drive it from an AI (scans, findings, verdicts, settings without opening reports): see [AGENTS.md](AGENTS.md), start with `tcv status`. For questions over thousands of findings there is `tcv py`: a script with read-only SQL, and only the answer enters the conversation. Since 1.1.6 commands, parameters and fields have English names (`findings.list severity=high`, `settings.change fail_on=high`); the earlier Italian ones (`risultati.list gravita=high`, `settings.cambia soglia=high`) are still accepted.

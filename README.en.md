@@ -1175,10 +1175,11 @@ CI runs the tests on Linux and Windows on every push, on macOS once a week and b
 
 ## License
 
-THE CODE VERIFIER is free but not open source: the license is [PolyForm Strict 1.0.0](LICENSE) with an additional permission.
+THE CODE VERIFIER is free but not open source: the license is [PolyForm Noncommercial 1.0.0](LICENSE) with additional terms.
 
-- **You may**: use it for free for yourself, for study or as a hobby, at school, in a non-profit and also in a company, to check your own code or the code you work on for clients.
-- **You may not**: modify it, copy its code into other programs, republish or distribute it (as is or changed), sell it, offer it to others as a service, present it as your own, use the names "THE CODE VERIFIER" and "TCV" or the logo for other programs.
+- **You may**: use it, fork it, change it and share it for free for noncommercial purposes; a company may run it for its own internal work, also on the code it writes for clients.
+- **You must**: give credit to Z0CC0, with a link to this repository, in every copy and changed version you share, and say so if you changed it.
+- **You may not**: sell it, even with credit, offer it to others as a service, present it as your own, use the names "THE CODE VERIFIER" and "TCV" or the logo for your version.
 - **Contributing**: ideas, reports and change proposals are welcome as issues or pull requests on this repository.
 
-Versions up to 0.9.4 were under the MIT license. Components by other authors (the window's Inter font, the analysis tools TCV downloads) remain under their own licenses.
+Versions up to 0.9.4 were under the MIT license, those up to 1.2.1 under PolyForm Strict 1.0.0. Components by other authors (the window's Inter font, the analysis tools TCV downloads) remain under their own licenses.

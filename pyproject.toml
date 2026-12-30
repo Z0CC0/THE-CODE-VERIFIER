@@ -7,7 +7,7 @@ name = "the-code-verifier"
 version = "1.2.1"
 description = "Orchestratore di analisi statica: lancia piu' scanner, filtra il rumore con il contesto del progetto e produce un report pesato sulla gravita'."
 readme = "README.md"
-license = { file = "LICENSE" }  # PolyForm Strict 1.0.0 con permesso aggiuntivo: vedi LICENSE
+license = { file = "LICENSE" }  # PolyForm Noncommercial 1.0.0 con condizioni aggiuntive: vedi LICENSE
 requires-python = ">=3.11"
 authors = [{ name = "ZoCCo" }]
 dependencies = []

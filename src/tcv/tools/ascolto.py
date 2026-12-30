@@ -5,7 +5,8 @@ web che arriva solo da questo computer pesa un livello in meno.
 Avvii letti:
 - nel codice Python: uvicorn.run / uvicorn.Config (host predefinito 127.0.0.1), app.run di Flask, Quart e Sanic
   (127.0.0.1), SocketIO.run (127.0.0.1), waitress.serve e aiohttp web.run_app (tutta la rete se non si dice);
-  hypercorn.asyncio.serve (host in una configurazione a parte: non leggibile);
+  hypercorn.asyncio.serve (host in una configurazione a parte: non leggibile); HTTPServer((host, porta), Gestore) e
+  simili della libreria di Python;
 - nelle righe di comando (script, Dockerfile, Procfile, launch.json, liste di argomenti in Python):
   uvicorn mod:app [--host H] (127.0.0.1), gunicorn e hypercorn mod:app [-b H:P] (127.0.0.1:8000).
 Un host scritto in un modo che non si legge (una variabile, un'espressione) vale come tutta la rete. I collaudi
@@ -37,6 +38,9 @@ _AVVII_PY = {
     "waitress.serve": (None, None), "aiohttp.web.run_app": (None, None),
     "hypercorn.asyncio.serve": ("", None), "hypercorn.trio.serve": ("", None),
 }
+# server della libreria di Python: l'indirizzo e' la coppia (host, porta), poi la classe che risponde
+_SERVER_PY = {f"{m}.{c}" for m, classi in (("http.server", ("HTTPServer", "ThreadingHTTPServer")),
+                                          ("socketserver", ("TCPServer", "ThreadingTCPServer"))) for c in classi}
 MAX_BYTE = 512 * 1024
 
 
@@ -85,7 +89,7 @@ class Ascolti:
         self._info: dict[str, _InfoPy | None] = {}
         self.avvii: list[Avvio] = []
         for rel, testo in self.sources.items():
-            if any(c in testo for c in (*_COMANDI, "waitress", "aiohttp", ".run(")):
+            if any(c in testo for c in (*_COMANDI, "waitress", "aiohttp", ".run(", "HTTPServer", "TCPServer")):
                 self._avvii_python(rel, testo)
         gunicorn_conf = next((f for f in files if f in ("gunicorn.conf.py", "gunicorn_conf.py")), None)
         self._bind_gunicorn = _bind_da_conf(sources.get(gunicorn_conf, "")) if gunicorn_conf else None
@@ -143,6 +147,8 @@ class Ascolti:
             nome = _nome_pieno(nodo.func, info)
             if nome in _AVVII_PY:
                 self._avvio_noto(rel, nodo, nome, info)
+            elif nome in _SERVER_PY and nodo.args:
+                self._avvio_di_python(rel, nodo, info)
             elif (isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "run"
                   and isinstance(nodo.func.value, ast.Name) and self._app_con_run(nodo.func.value.id, rel, info)):
                 self._avvio_con_run(rel, nodo, info)
@@ -172,6 +178,13 @@ class Ascolti:
         else:
             valore = _testo_fisso(host)
         self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
+
+    def _avvio_di_python(self, rel: str, nodo: ast.Call, info: _InfoPy) -> None:
+        """HTTPServer(("127.0.0.1", 8000), Gestore): il file del Gestore, o questo se la classe e' scritta in una funzione."""
+        indirizzo = nodo.args[0]
+        host = _testo_fisso(indirizzo.elts[0]) if isinstance(indirizzo, ast.Tuple) and indirizzo.elts else ""
+        gestore = nodo.args[1] if len(nodo.args) > 1 else _kw(nodo, "RequestHandlerClass")
+        self._aggiungi(rel, nodo.lineno, self._bersagli(gestore, rel, info) or [rel], host)
 
     def _avvio_con_run(self, rel: str, nodo: ast.Call, info: _InfoPy) -> None:
         """app.run(...) di Flask e simili, socketio.run(app, ...): senza host ascolta su 127.0.0.1."""

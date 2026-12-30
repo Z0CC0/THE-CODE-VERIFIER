@@ -19,6 +19,7 @@ from tcv.tools.flow_deboli import (
     SOLO_TESTO,
     TRA_APICI,
     Debole,
+    comincia,
     debole,
     inizio,
 )
@@ -45,7 +46,8 @@ def prova_inizio(testo: str, di_sito: bool, file: str, riga: int) -> tuple[froze
         return NIENTE, frozenset({debole("solo-punti", file, riga)})
     if testo.isdigit() or testo in (".", "-", "#", "?", "@"):
         return NIENTE, NIENTE
-    return frozenset({debole("solo-un-pezzo", file, riga)}), NIENTE
+    relativo = {NON_ASSOLUTO, comincia(len(testo))} if re.match(r"\w[^:\\]*$", testo) and ".." not in testo else NIENTE
+    return frozenset({debole("solo-un-pezzo", file, riga)}) | relativo, NIENTE
 
 
 def sostituito(via: str | None, nuovo: str | None, file: str, riga: int) -> frozenset:

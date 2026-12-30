@@ -48,6 +48,7 @@ from tcv.tools.flow_deboli import (
     comuni,
     debole,
     fine,
+    resto,
     unite,
 )
 from tcv.tools.flow_testi import NIENTE, dalla_parte, messo, prova_inizio, sito_fermo
@@ -77,6 +78,7 @@ class Soggetto:
     luoghi: tuple[str, ...] = ()
     parte: Parte | None = None
     risolto: bool = False
+    da: int | None = None     # il controllo guarda solo il testo da qui in poi (`p[len("temi/"):]`)
 
 
 def luogo(e: ast.AST | None) -> str | None:
@@ -301,11 +303,23 @@ class Controlli:
                 break
         if e is None or isinstance(e, ast.Constant):
             return Soggetto()
+        if (da := self._da_dove(e)) is not None:
+            return Soggetto(self.soggetto(e.value).luoghi, None, risolto, da)
         dove = luogo(e)
         if dove is not None and dove not in self.nodi:
             self.nodi[dove] = e
         parte = self.eval(e, self.env).parte if isinstance(e, (ast.Name, ast.Attribute, ast.Subscript, ast.Call)) else None
         return Soggetto((dove,) if dove else (), parte, risolto)
+
+    def _da_dove(self, e: ast.expr) -> int | None:
+        """Quante lettere salta `p[5:]` o `p[len("temi/"):]`."""
+        if not (isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice) and e.slice.upper is None and e.slice.step is None):
+            return None
+        da = e.slice.lower
+        if isinstance(da, ast.Call) and _dotted(da.func) == "len" and len(da.args) == 1:
+            testi = self.testi_di(da.args[0])
+            return len(testi[0]) if testi and len(testi) == 1 else None
+        return da.value if isinstance(da, ast.Constant) and type(da.value) is int and da.value >= 0 else None
 
     def _dentro_chiamata(self, e: ast.Call) -> ast.expr | list[ast.expr] | None:
         """L'espressione controllata dentro `str(x)`, `x.lower()`, `os.path.realpath(x)`, `os.path.join(BASE, x)`."""
@@ -333,6 +347,9 @@ class Controlli:
             return {}
         if s.risolto:
             prove = unite(frozenset({RISOLTO}), prove) - {RISOLTO}
+        if s.da is not None:
+            prove = resto(prove, s.da)
+            return dict.fromkeys(s.luoghi, prove) if prove else {}
         out: Prove = dict.fromkeys(s.luoghi, prove)
         if s.parte is not None and (intero := dalla_parte(s.parte.che, prove, self.mod.path)):
             for dove, origini in s.parte.di:

@@ -23,6 +23,7 @@ from tcv.tools.flow_deboli import (
     comuni,
     debole,
     fine,
+    resto,
     unite,
 )
 from tcv.tools.flow_js_base import (
@@ -73,6 +74,7 @@ class Soggetto:
     parte: str | None = None
     interi: tuple[str, ...] = ()
     risolto: bool = False
+    da: int | None = None     # il controllo guarda solo il testo da qui in poi (`p.slice("temi/".length)`)
 
 
 def insieme(prove: Prove, altre: Prove) -> Prove:
@@ -252,6 +254,8 @@ class ControlliJS:
             node = senza_involucro(node)
             if not (node and node[0] == "call"):
                 break
+            if (da := self._da_dove(node)) is not None:
+                return Soggetto(self.soggetto(node[2][2], env).luoghi, None, (), risolto, da)
             dentro, risolve = self._dentro_chiamata(node, env)
             if dentro is None:
                 break
@@ -267,6 +271,15 @@ class ControlliJS:
         if nome is not None:
             self.nodi.setdefault(nome, node)
         return Soggetto(((nome, node),) if nome else (), parte, interi, risolto)
+
+    def _da_dove(self, node: Node) -> int | None:
+        """Quante lettere salta almeno `p.slice(CARTELLA.length + 1)`: i numeri scritti nel codice qui non si leggono."""
+        callee, args = node[2], node[3]
+        if not (callee and callee[0] == "mem" and callee[3] in ("slice", "substring") and len(args) == 1 and args[0]):
+            return None
+        da = args[0][3] if args[0][0] == "bin" and args[0][2] == "+" and args[0][4] and args[0][4][0] == "lit" else args[0]
+        testo = self.testo_di(da[2]) if da and da[0] == "mem" and da[3] == "length" else None
+        return None if testo is None else len(testo)
 
     def _dentro_chiamata(self, node: Node, env: Env) -> tuple[list | None, bool]:
         """L'espressione controllata dentro `String(x)`, `x.trim()`, `path.resolve(BASE, x)`; e se il percorso si risolve."""
@@ -313,6 +326,9 @@ class ControlliJS:
             return {}
         if s.risolto:
             prove = unite(frozenset({RISOLTO}), prove) - {RISOLTO}
+        if s.da is not None:
+            prove = resto(prove, s.da)
+            return {nome: (prove, nodo) for nome, nodo in s.luoghi} if prove else {}
         out: Prove = {nome: (prove, nodo) for nome, nodo in s.luoghi}
         if s.parte is None:
             return out

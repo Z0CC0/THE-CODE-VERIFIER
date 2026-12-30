@@ -41,7 +41,9 @@ from tcv.tools.flow_base import (
     merge_envs,
 )
 from tcv.tools.flow_deboli import (
+    CARICATO,
     FORZATO,
+    LETTO,
     PROTOCOLLO,
     SOLO_TESTO,
     Debole,
@@ -89,6 +91,7 @@ from tcv.tools.flow_js_controlli import ControlliJS
 from tcv.tools.flow_js_librerie import LibrerieJS
 from tcv.tools.flow_js_operazioni import (
     API_FILE,
+    CARICATI,
     CLEAN_ATTRS,
     CONVERTONO,
     CWE,
@@ -110,6 +113,7 @@ from tcv.tools.flow_js_operazioni import (
     PROTO_GUARD,
     REQ_ATTRS,
     ROTTE_DECORATE,
+    SCELTI_DAL_SERVER,
     SEVERITY,
     SOLO_TESTI,
     SVELTE_FILE,
@@ -250,6 +254,7 @@ class Analysis:
         self.too_deep: set[str] = set()
         self.too_long: set[str] = set()
         self.interrupted = False
+        self._su_disco: bool | None = None
         self.proto_guard: dict[int, bool] = {}  # funzione -> si difende gia' dalla prototype pollution
         self.deadline = float("inf")
         self.steps = 0
@@ -283,6 +288,14 @@ class Analysis:
                                     fn.module.path, fn.line): (frozenset(), ())})
                 for k in range(1, min(len(fn.params), MAX_PARAMS)):
                     self.seeds[(fn.fid, k)] = src
+
+    def nomi_dei_caricati(self) -> bool:
+        """Il progetto sceglie da se' il nome dei file caricati (multer.diskStorage): puo' essere quello che arriva."""
+        if self._su_disco is None:
+            corpi = [m.body for m in self.modules.values() if "multer" in m.librerie]
+            corpi += [f.body for f in self.functions.values() if "multer" in f.module.librerie]
+            self._su_disco = any("diskStorage" in json.dumps(b) for b in corpi)
+        return self._su_disco
 
     def _class(self, cid: str, mod: Module, data: list) -> None:
         name, base, members, parent, line = data
@@ -1246,7 +1259,10 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
                 return Value(dict(owner.labels), sql=owner.sql)
             full = key if name in GLOBAL_OBJECTS and key != "open" else f"{name}.{key}"
             return Value(dict(owner.labels), name=full, sql=owner.sql, html=owner.html)
-        return Value(dict(owner.labels), funcs=frozenset(), sql=owner.sql, html=owner.html)
+        v = Value(dict(owner.labels), funcs=frozenset(), sql=owner.sql, html=owner.html)
+        if key in SCELTI_DAL_SERVER and not self.an.nomi_dei_caricati():
+            v = v.map(lambda o, c, t: (o, c | (ALL | {CARICATO} if CARICATI.search(str(getattr(o, "what", ""))) else NIENTE), t))
+        return v
 
     def _member_source(self, owner: Value, key: str | None, node: Node, obj_node: Node, line: int) -> Value | None:
         """process.argv, location.search, req.query, ctx.request.body, event.data: data from outside."""
@@ -1607,9 +1623,10 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
         summary = fn.summary
         for (param, kind, path, ln), (tail, deboli) in summary.sinks.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
-                if kind not in unite(clean, deboli):
+                tutte = unite(clean, deboli)
+                if kind not in tutte:
                     self.usi.setdefault(o, []).append((kind, line))
-                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)), per_chi_chiama(clean) | deboli)
+                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)), per_chi_chiama(tutte))
         for (param, cls, attr), safe in summary.stores.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if isinstance(o, Source):
@@ -1651,7 +1668,8 @@ class Walker(ControlliJS, OperazioniJS, LibrerieJS):
 
     def sink(self, origin, kind: str, path: str, line: int, trace: tuple, deboli: frozenset) -> None:
         if isinstance(origin, Source):
-            self.an.report(origin, kind, path, line, trace, deboli)
+            if LETTO not in deboli:
+                self.an.report(origin, kind, path, line, trace, deboli)
         else:
             self.summary.sinks.setdefault((origin.name, kind, path, line), (trace, deboli))
 

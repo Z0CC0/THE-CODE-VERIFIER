@@ -60,6 +60,13 @@ COPPIE = {
         "const b = path.normalize(BASE); const p = path.normalize(path.join(BASE, v)); if (!p.startsWith(b)) return;",
         "const b = path.normalize(BASE + '/'); const p = path.normalize(path.join(BASE, v)); if (p !== path.normalize(BASE) && !p.startsWith(b)) return;",
         "fs.readFile(p, () => {});", "path", "la cartella accanto passa"),
+    "cartella scritta nel codice, il resto controllato": (
+        "if (!v.startsWith('temi/') || !v.slice('temi/'.length).endsWith('.css')) return;",
+        "if (!v.startsWith('temi/') || v.slice('temi/'.length).includes('..')) return;",
+        "fs.readFile(path.resolve(BASE, v), () => {});", "path", ""),
+    "il resto controllato, l'inizio no": (
+        "if (v.slice('temi/'.length).includes('..')) return;", "if (!v.startsWith('temi/') || v.includes('..')) return;",
+        "fs.readFile(path.resolve(BASE, v), () => {});", "path", ""),
     "solo l'estensione": (
         "if (!v.endsWith('.pdf')) return;", "if (!v.endsWith('.pdf') || path.basename(v) !== v) return;",
         "fs.readFile(path.join(BASE, v), () => {});", "path", "come finisce il nome"),
@@ -179,6 +186,33 @@ function dentro(base: string, nome: string) {
 }
 app.get("/x", (req, res) => { const p = dentro(BASE, req.query.v.replace(/\\?v=\\d+$/, "")); if (p) fs.readFile(p, () => {}); });
 """}, []),
+    "contenuto di un file scelto da fuori": ({"a.js": TESTA + """
+const { readFile } = require("node:fs/promises");
+const nome = (req) => path.join(BASE, path.basename(req.query.f));
+function carica(p) { return JSON.parse(fs.readFileSync(p, "utf8")); }
+app.get("/a", (req, res) => { cp.exec("git tag " + fs.readFileSync(nome(req), "utf8")); });
+app.get("/b", async (req, res) => { cp.exec("git tag " + (await readFile(nome(req), "utf8")).trim()); });
+app.get("/c", (req, res) => { cp.exec("git tag " + carica(nome(req)).versione); });
+app.get("/d", (req, res) => { fs.createReadStream(nome(req)).on("data", (riga) => cp.exec("git tag " + riga)); });
+"""}, []),
+    "contenuto di un file caricato": ({"a.js": TESTA + """
+const caricato = require("multer")({ dest: "/tmp/x" }).single("f");
+function carica(p) { return JSON.parse(fs.readFileSync(p, "utf8")); }
+app.post("/a", caricato, (req, res) => { cp.exec("git tag " + carica(req.file.path).versione); fs.unlink(req.file.path, () => {}); });
+"""}, ["shell"]),
+    "nome di un file caricato": ({"a.js": TESTA + """
+const caricati = require("multer")({ dest: "/tmp/x" }).array("f");
+app.post("/a", caricati, (req, res) => { for (const f of req.files) fs.renameSync(f.path, path.join(BASE, f.originalname)); });
+"""}, ["path"]),
+    "nome di un file caricato scelto dal programma": ({"a.js": TESTA + """
+const multer = require("multer");
+const dove = multer.diskStorage({ destination: BASE, filename: (req, file, cb) => cb(null, file.originalname) });
+app.post("/a", multer({ storage: dove }).single("f"), (req, res) => { fs.readFile(req.file.path, () => {}); });
+"""}, ["path"]),
+    "nome dato dal server a un file caricato": ({"a.js": TESTA + """
+const caricati = require("multer")({ dest: "/tmp/x" }).array("f");
+app.post("/a", caricati, (req, res) => { for (const f of req.files) { fs.renameSync(f.path, path.join(BASE, f.filename)); } });
+"""}, []),
     "gli argomenti del comando tolti i primi due": ({"a.js": TESTA + """
 const argv = process.argv.slice(2);
 cp.exec("git log " + argv[0]);
@@ -194,6 +228,16 @@ app.get("/x", (req, res) => { main(req.query.argv); });
 function main(argv = []) { fs.readFile(argv[0], () => {}); }
 app.get("/x", (req, res) => { main(req.query.argv); });
 """}, ["path"]),
+    "cartella e nome controllati in un'altra funzione": ({"a.js": TESTA + """
+const TEMI = "temi";
+const nomeBuono = (n) => typeof n === "string" && !n.startsWith(".") && !n.includes("..") && !/[\\\\/:*?]/.test(n);
+function ammesso(p) {
+  if (p === "impostazioni.json") return true;
+  if (typeof p !== "string" || !p.startsWith(`${TEMI}/`)) return false;
+  return nomeBuono(p.slice(TEMI.length + 1));
+}
+app.get("/x", (req, res) => { const v = req.query.v; if (!ammesso(v)) return; fs.readFile(path.join(BASE, v), () => {}); });
+"""}, []),
     "funzione che controlla": ({"a.js": TESTA + """
 const sicuro = (p) => !p.includes("/");
 app.get("/x", (req, res) => { const v = req.query.v; if (!sicuro(v)) return; fs.readFile(path.join(BASE, v), () => {}); });

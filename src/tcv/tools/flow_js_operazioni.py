@@ -145,6 +145,11 @@ FS_METHODS = {
     "writeJsonSync", "outputFile", "outputFileSync", "outputJson", "outputJsonSync", "remove", "removeSync", "copy",
     "copySync", "move", "moveSync", "emptyDir", "emptyDirSync", "ensureFile", "ensureFileSync",
 }
+FS_LEGGONO = re.compile(r"(?:fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\."
+                        r"(?:readFile(?:Sync)?|readJ(?:son|SON)(?:Sync)?|createReadStream|open(?:Sync)?|readdir(?:Sync)?)")
+# Un file caricato con multer o express-fileupload: il nome sul disco lo sceglie il server, a caso.
+CARICATI = re.compile(r"\breq(?:uest)?\.files?\b")
+SCELTI_DAL_SERVER = {"path", "filename", "destination", "tempFilePath"}
 FS_TWO = {"rename", "renameSync", "copyFile", "copyFileSync", "cp", "cpSync", "symlink", "symlinkSync", "link",
           "linkSync", "copy", "copySync", "move", "moveSync"}
 SQL_ALWAYS = {"$queryRawUnsafe", "$executeRawUnsafe", "unsafe", "whereRaw", "orWhereRaw", "orderByRaw", "havingRaw",

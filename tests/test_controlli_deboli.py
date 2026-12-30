@@ -64,6 +64,13 @@ COPPIE = {
         "if not re.fullmatch(r'(?:a\\.json|[\\w./-]+\\.json)', v) or '..' in v:\n    abort(404)",
         "if not re.fullmatch(r'(?:a\\.json|dati/\\w[\\w.-]*\\.json)', v) or '..' in v:\n    abort(404)",
         "return open(os.path.join(BASE, v)).read()", "path", "comincia con /"),
+    "cartella scritta nel codice, il resto no": (
+        "if not v.startswith('temi/') or v[1:].startswith('/'):\n    abort(404)",
+        "if not v.startswith('temi/') or '..' in v[len('temi/'):]:\n    abort(404)",
+        "return open(os.path.join(BASE, v)).read()", "path", ""),
+    "il resto controllato, piu' in la' dell'inizio": (
+        "if not v.startswith('temi/') or '..' in v[8:]:\n    abort(404)", "if not v.startswith('temi/') or '..' in v[5:]:\n    abort(404)",
+        "return open(os.path.join(BASE, v)).read()", "path", ""),
     "solo l'estensione": (
         "p = v\nif not p.endswith('.pdf'):\n    abort(404)",
         "p = v\nif not p.endswith('.pdf') or '/' in p or '\\\\' in p:\n    abort(404)",
@@ -266,6 +273,14 @@ def test_la_riga_di_comando_portata_da_una_richiesta(riga):
                                              ("argv=None", "altro = sys.argv[1:]"), ("argv", "argv = argv or sys.argv[1:]")])
 def test_un_elenco_che_non_e_la_riga_di_comando(firma, riga):
     assert _tipi(flow.analyze({"app.py": _COMANDO.format(firma=firma, riga=riga)})[0]) == ["path", "shell"]
+
+
+def test_il_contenuto_di_un_file_non_e_il_suo_nome():
+    codice = ("import os\nfrom pathlib import Path\nfrom flask import Flask, request\napp = Flask(__name__)\nBASE = Path('/srv')\n"
+              "@app.get('/x')\ndef x():\n    p = BASE / os.path.basename(request.args['f'])\n    os.system('git tag ' + {})\n    return ''\n")
+    for letto in ("p.read_text()", "p.read_bytes().decode()", "open(p).read()"):
+        assert flow.analyze({"app.py": codice.format(letto)})[0] == [], letto
+    assert _tipi(flow.analyze({"app.py": codice.format("p.name")})[0]) == ["shell"]
 
 
 def test_server_di_python_derivato(tmp_path):

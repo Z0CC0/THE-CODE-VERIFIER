@@ -188,6 +188,7 @@ CLEAN_METHODS = {
     "isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "startswith", "endswith", "count", "find", "index",
     "rfind", "hexdigest", "digest", "exists", "is_file", "is_dir", "is_relative_to", "strftime", "isoformat",
     "timestamp", "bit_length", "fetchone", "fetchall", *SQL_METHODS,
+    "read_text", "read_bytes",      # Path(x).read_text(): il contenuto del file, non x (come open)
 }
 CLEAN_ATTRS = {"status_code", "ok", "elapsed", "returncode", "size", "shape"}
 PARTIAL_CALLS = {"shlex.quote": {"shell"}, "pipes.quote": {"shell"}, "shlex.join": {"shell"},

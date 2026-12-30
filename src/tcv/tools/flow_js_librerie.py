@@ -10,6 +10,7 @@ from tcv.lingua import M_
 from tcv.tools.flow_base import ONE_CHAR, _ancore
 from tcv.tools.flow_deboli import (
     FORZATO,
+    LETTO,
     RISOLTO,
     SENZA_PUNTI,
     SOLO_TESTO,
@@ -54,6 +55,7 @@ from tcv.tools.flow_js_operazioni import (
     DISCORD_PLUGIN,
     EVENT_METHODS,
     EXPOSE_METHODS,
+    FS_LEGGONO,
     IPC_METHODS,
     MODELLI,
     MOTORI,
@@ -417,6 +419,10 @@ class LibrerieJS:
             return r.uniti().prove(lambda c: decodificato(c, qui, r.line))
         return None
 
+    def _ris_file(self, r: _Risultato) -> Value | None:
+        """fs.readFileSync(x): il contenuto del file, non x."""
+        return r.args[0].plain().cleaned({LETTO}) if r.args and FS_LEGGONO.fullmatch(r.full) else None
+
     def _ris_percorsi(self, r: _Risultato) -> Value | None:
         """path.resolve(BASE, x), path.join, path.normalize, fs.realpath: un percorso senza ".."."""
         if r.full not in RISOLVONO:
@@ -570,7 +576,7 @@ class LibrerieJS:
             return frozenset({debole("togli-punti", qui, riga)})
         return NIENTE if uno or modello.startswith("^") or re.fullmatch(r"\\s\+?|\s\+?", modello) else frozenset({debole("tolto-un-pezzo", qui, riga)})
 
-    REGOLE_RISULTATO = (_ris_rete, _ris_next, _ris_richiesta, _ris_regexp, _ris_passaggi, _ris_modelli, _ris_percorsi, _ris_puliti,
+    REGOLE_RISULTATO = (_ris_rete, _ris_next, _ris_richiesta, _ris_regexp, _ris_passaggi, _ris_modelli, _ris_percorsi, _ris_file, _ris_puliti,
                         _ris_promesse, _ris_liste, _ris_copie, _ris_testo)
 
 

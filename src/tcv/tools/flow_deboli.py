@@ -30,9 +30,11 @@ PUBBLICO = "pubblico"          # il nome, cercato adesso, porta a un indirizzo p
 SENZA_PUNTI = "senza-punti"    # non contiene "..": con un inizio scritto nel codice il percorso resta nella cartella
 NON_ASSOLUTO = "non-assoluto"  # non comincia con /: insieme a SENZA_PUNTI il percorso resta nella cartella
 UNITO = "unito"                # messo dopo una cartella con path.join, che non lascia vincere un percorso assoluto
+CARICATO = "caricato"          # il percorso di un file caricato: il nome lo sceglie il server, cio' che c'e' dentro no
+LETTO = "letto"                # letto da un file scelto col dato: chi sceglie il file non ne scrive il contenuto
 FORZATO = "forzato"            # il tipo scritto nel codice non e' stato controllato da nessuno sul dato arrivato da fuori
 SEGNI = frozenset({FORZATO, RISOLTO, SOLO_TESTO, PROTOCOLLO, IN_JSON, TRA_APICI, QUOTATO, CON_BARRA, PUBBLICO, SENZA_PUNTI, NON_ASSOLUTO,
-                   UNITO})
+                   UNITO, CARICATO, LETTO})
 # Segni che limitano una protezione: se il dato era gia' sicuro senza di loro, resta sicuro.
 _LIMITI = (("html", SOLO_TESTO), ("sql", TRA_APICI), ("shell", QUOTATO))
 # Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
@@ -52,13 +54,30 @@ class Debole:
     se_risolto: bool = False
 
 
+def comincia(quanti: int) -> str:
+    """Il segno di un testo che comincia con `quanti` lettere scritte nel codice (`p.startswith("temi/")`)."""
+    return f"comincia:{quanti}"
+
+
+def resto(prove: frozenset, da: int) -> frozenset:
+    """Cio' che un controllo su `p[da:]` dice di p: se quel pezzo resta nella cartella, ci resta anche p, purche' cio'
+    che viene prima sia scritto nel codice (`comincia`)."""
+    return frozenset({f"resto:{da}"}) if prove & {"path", SENZA_PUNTI} else frozenset()
+
+
+def _intero(prove: frozenset) -> bool:
+    prima, dopo = ([int(p[len(s):]) for p in prove if isinstance(p, str) and p.startswith(s)] for s in ("comincia:", "resto:"))
+    return bool(prima and dopo) and max(prima) >= min(dopo)
+
+
 def note(prove: Iterable) -> frozenset:
     return frozenset(p for p in prove if not isinstance(p, str))
 
 
 def per_chi_chiama(prove: frozenset) -> frozenset:
-    """Cio' che il riassunto di una funzione tiene di un dato arrivato in fondo: le note, e se e' passato da path.join."""
-    return note(prove) | (prove & {UNITO})
+    """Cio' che il riassunto di una funzione tiene di un dato arrivato in fondo: le note, e se e' passato da path.join
+    o dalla lettura di un file."""
+    return note(prove) | (prove & {UNITO, LETTO})
 
 
 def comuni(a: frozenset, b: frozenset) -> frozenset:
@@ -74,6 +93,8 @@ def unite(prima: frozenset, nuove: frozenset) -> frozenset:
     """Le prove di un dato dopo un altro controllo o un'altra protezione."""
     if nuove <= prima:
         return prima
+    if LETTO in nuove and CARICATO in prima:   # il contenuto del file caricato: tutto da controllare
+        return nuove - {LETTO}
     out = prima | nuove
     for tipo, segno in _LIMITI:
         if segno in out and ((tipo in prima and segno not in prima) or (tipo in nuove and segno not in nuove)):
@@ -88,7 +109,7 @@ def unite(prima: frozenset, nuove: frozenset) -> frozenset:
                         for p in out)
     if REDIRECT_PARTI <= out:
         out |= {"redirect"}
-    return out | {"path"} if PERCORSO_PARTI <= out else out
+    return out | {"path"} if PERCORSO_PARTI <= out or _intero(out) else out
 
 
 def risolto(prove: frozenset) -> frozenset:
@@ -100,7 +121,7 @@ def risolto(prove: frozenset) -> frozenset:
 
 def decodificato(prove: frozenset, file: str, riga: int) -> frozenset:
     """Le prove dopo una decodifica (%2e, base64): cio' che si era controllato era il testo codificato."""
-    if not any(isinstance(p, str) and p not in ("nosql", FORZATO) and (p not in SEGNI or p == SENZA_PUNTI) for p in prove):
+    if not any(isinstance(p, str) and p not in ("nosql", FORZATO) and ":" not in p and (p not in SEGNI or p == SENZA_PUNTI) for p in prove):
         return note(prove)
     return note(prove) | {debole("decodificato-dopo", file, riga)}
 

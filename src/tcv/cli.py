@@ -1633,10 +1633,14 @@ def main(argv: list[str] | None = None) -> int:
     # `tcv` installato con pip, senza argomenti, mostra l'aiuto di sempre.
     if _is_command_system(argv) or (not argv and os.environ.get("TCV_TERMINALE")):
         from tcv.comandi_cli import main as comandi_main
-        return comandi_main(argv)
+        try:
+            return comandi_main(argv)
+        finally:
+            lingua.nata_adesso()
     args = build_parser().parse_args(argv)
     if not progetto and isinstance(getattr(args, "path", None), str):  # la cartella di scan, verifica, fix...
         lingua.da_cartella(args.path)
+    lingua.ricorda_prima_volta()
     return args.func(args)
 
 

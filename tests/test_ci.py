@@ -48,7 +48,7 @@ def test_tag_when_the_sha_cannot_be_asked(tmp_path):
     assert f"uses: {ci.REPO}@v{__version__}" in (tmp_path / ci.PERCORSO).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("nome", ["README.md", "README.en.md"])
+@pytest.mark.parametrize("nome", ["README.it.md", "README.md"])
 def test_esempio_del_readme_bloccato(nome):
     """1.1.5, punto 71: l'esempio del workflow usava actions/checkout@v5 e THE-CODE-VERIFIER@main, cioe' proprio cio'
     che TCV segnala negli altri progetti (unpinned-uses). Ora il checkout e' quello di `tcv ci` (SHA) e TCV un tag."""

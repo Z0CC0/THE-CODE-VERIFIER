@@ -184,7 +184,7 @@ def _riassunto_preferenze() -> dict:
 # Da dove viene la lingua in uso, a parole (in data.source resta il nome fisso inglese).
 _FONTI = {"option": N_("l'opzione --lang"), "env": N_("la variabile TCV_LANG"),
           "config": N_("[generale] lingua del .tcv.toml"), "preference": N_("la preferenza salvata"),
-          "default": N_("nessuna scelta, quella del sistema")}
+          "default": N_("nessuna scelta")}
 
 
 def _preferenze_leggi(ctx, p):
@@ -217,6 +217,8 @@ def _preferenze_cambia(ctx, p):
     if "window" in cambiate:
         cambiate["window"] = {**{k: cambiate["window"][k] for k in FINESTRA_INTERI},
                               "maximized": cambiate["window"].get("maximized") is True}
+    if lingua.mai_usato():  # la prima cosa che TCV scrive: si segna anche la lingua di partenza
+        attuali = {"language": lingua.PREDEFINITA, **attuali}
     nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, **cambiate}
 
     def scrivi(_c):

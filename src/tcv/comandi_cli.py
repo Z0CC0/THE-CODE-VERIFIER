@@ -16,6 +16,7 @@ from pathlib import Path
 from tcv.comandi import (LIMITE, NOT_COMMANDS, PROGRAMMA, REGISTRO, CommandError, ErroreDati, NonJSON, abbandona,
                          carica, commit, esegui, id_comando, in_scadenza, json_rigoroso, leggi_eventi, riassunto,
                          righe_stato, testo_lista, testo_locale, valore_testo)
+from tcv import lingua
 from tcv import nomi as _nomi
 from tcv.letture import cifre
 from tcv.lingua import N_, tr
@@ -262,6 +263,8 @@ def _mostra_lettura(c, res, opz, js, limite):
 
 def v_exec(opz, args, js, cid, coppie):
     c = REGISTRO[cid]
+    if not c.read:
+        lingua.ricorda_prima_volta()
     limite = _numero(opz, "--limit", cid)
     params, term = _parametri(opz, coppie, lambda n: n if n in c.params else c.sinonimi.get(n, n))
     ctx = _carica(opz)

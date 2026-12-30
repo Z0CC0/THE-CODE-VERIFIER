@@ -1,6 +1,6 @@
 # Precision
 
-Italiano: [PRECISIONE.md](PRECISIONE.md)
+Italiano: [PRECISION.it.md](PRECISION.it.md)
 
 How many real dangers THE CODE VERIFIER finds, and how many false alarms it gives, on 374 pieces of code whose answer is already known: 187 have a real danger, 187 are safe. Measured on version 1.2.1, 29 December 2026.
 

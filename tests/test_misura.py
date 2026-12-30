@@ -1,5 +1,5 @@
 """La misura della precisione (`tests/misura/`): i casi e la loro verita' sono a posto, il conto e' giusto, il
-confronto fallisce quando un caso peggiora, e PRECISIONE.md dice gli stessi numeri di attesi.json."""
+confronto fallisce quando un caso peggiora, e PRECISION.md dice gli stessi numeri di attesi.json."""
 
 import importlib.util
 import json
@@ -137,7 +137,7 @@ def test_sui_primi_quaranta_casi_almeno_22_pericoli_su_25_e_al_massimo_2_falsi_s
     assert 25 - sum(c in atteso["mancati"] for c in primi) >= 22 and sum(c in atteso["falsi"] for c in primi) <= 2
 
 
-@pytest.mark.parametrize(("nome", "lingua"), [("PRECISIONE.md", "it"), ("PRECISIONE.en.md", "en")])
+@pytest.mark.parametrize(("nome", "lingua"), [("PRECISION.it.md", "it"), ("PRECISION.md", "en")])
 def test_il_documento_dice_i_numeri_della_misura(nome, lingua):
     """Le tabelle si rifanno con `python tests/misura/misura.py --con opengrep --tabelle it` (o `en`)."""
     testo = (RADICE / nome).read_text(encoding="utf-8")

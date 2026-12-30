@@ -65,7 +65,7 @@ def _cartelle_vecchie_come_su_questo_pc(locale: Path) -> tuple[Path, Path]:
     _scrivi(pacchetto / "strumenti" / "gitleaks" / "gitleaks.exe", "MZ")
     _scrivi(pacchetto / "strumenti" / "strumenti.json", json.dumps({"gitleaks": {
         "versione": "v1", "percorso": str(vista / "strumenti" / "gitleaks" / "gitleaks.exe")}}))
-    _scrivi(pacchetto / "progetti" / "cloni" / "o__r" / "README.md")
+    _scrivi(pacchetto / "progetti" / "cloni" / "o__r" / "README.it.md")
     _scrivi(pacchetto / "progetti" / "progetti.json", json.dumps({"schema": 1, "progetti": [
         {"id": "aaaaaaaaaaaa", "nome": "r", "sorgente": "github:o/r",
          "percorso": str(vista / "progetti" / "cloni" / "o__r")},
@@ -88,7 +88,7 @@ def test_spostamento_dalle_due_cartelle_vecchie(windows_finto, capsys):
     assert str(nuova) in err and str(pacchetto) in err and err.count("THE CODE VERIFIER:") == 1
     # tutto nella nuova: prima il pacchetto (la piu' completa), poi da AppData solo cio' che mancava
     assert (nuova / "strumenti" / "gitleaks" / "gitleaks.exe").read_text(encoding="utf-8") == "MZ"
-    assert (nuova / "progetti" / "cloni" / "o__r" / "README.md").is_file()
+    assert (nuova / "progetti" / "cloni" / "o__r" / "README.it.md").is_file()
     assert (nuova / "cache" / "comune.json").read_text(encoding="utf-8") == "dal pacchetto"
     assert (nuova / "cache" / "solo-qui.json").is_file() and (nuova / "strumenti" / "flow-js" / "index.js").is_file()
     assert (nuova / "preferences.json").is_file()
@@ -121,7 +121,7 @@ def test_pezzo_in_uso_resta_dove_e_e_si_riprova(windows_finto, capsys, monkeypat
     err = capsys.readouterr().err
     assert "gitleaks" in err and "riprova" in err
     assert (pacchetto / "strumenti" / "gitleaks" / "gitleaks.exe").is_file()  # non perso: e' rimasto li'
-    assert (nuova / "progetti" / "cloni" / "o__r" / "README.md").is_file()      # il resto e' arrivato
+    assert (nuova / "progetti" / "cloni" / "o__r" / "README.it.md").is_file()      # il resto e' arrivato
     assert (nuova / luoghi.DA_SPOSTARE).is_file()
     # al processo dopo il file non e' piu' in uso: si sposta, in silenzio
     monkeypatch.setattr(luoghi, "_muovi", vero)
@@ -254,7 +254,7 @@ def test_assoluti_scritti_con_tcv_home_si_ritrovano_dopo_lo_spostamento(tmp_path
     _scrivi(dopo / "strumenti" / "trivy" / "trivy.exe", "MZ")
     _scrivi(dopo / "strumenti" / "strumenti.json", json.dumps({"trivy": {
         "versione": "v1", "percorso": str(tmp_path / "prima" / "strumenti" / "trivy" / "trivy.exe")}}))
-    _scrivi(dopo / "progetti" / "cloni" / "o__r" / "README.md")
+    _scrivi(dopo / "progetti" / "cloni" / "o__r" / "README.it.md")
     _scrivi(dopo / "progetti" / "progetti.json", json.dumps({"schema": 1, "progetti": [
         {"id": "aaaaaaaaaaaa", "nome": "r", "sorgente": "github:o/r",
          "percorso": str(tmp_path / "prima" / "progetti" / "cloni" / "o__r")}]}))
@@ -283,7 +283,7 @@ RADICE = Path(__file__).resolve().parents[1]
 
 
 def test_readme_installa_con_venv_e_modificabile():
-    for nome in ("README.md", "README.en.md"):
+    for nome in ("README.it.md", "README.md"):
         testo = (RADICE / nome).read_text(encoding="utf-8")
         assert "python -m venv .venv" in testo, nome
         assert '.venv\\Scripts\\python -m pip install -e ".[scanners]"' in testo, nome

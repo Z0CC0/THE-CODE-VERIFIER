@@ -1,6 +1,6 @@
 # Precisione
 
-English: [PRECISIONE.en.md](PRECISIONE.en.md)
+English: [PRECISION.md](PRECISION.md)
 
 Quanti pericoli veri trova THE CODE VERIFIER, e quanti falsi allarmi da', su 374 pezzi di codice di cui si sa gia' la risposta: 187 hanno un pericolo vero, 187 sono sicuri. Misura della versione 1.2.1, del 29/12/2026.
 

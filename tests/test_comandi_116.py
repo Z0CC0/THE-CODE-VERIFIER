@@ -310,7 +310,7 @@ def test_78_testi_nella_lingua_giusta(dati, capsys):
     assert _io(capsys)[1].startswith("tcv: --fields does not apply to inspect (here there is a value that is not a "
                                      "list); usage: ")
     assert main(["preferences.read", "--data", str(dati)]) == 0
-    assert "(da nessuna scelta, quella del sistema)" in _io(capsys)[0]
+    assert "(da nessuna scelta)" in _io(capsys)[0]
 
 
 # 73. niente italiano nell'uscita inglese: testi scritti senza tr(), valori e chiavi dei dati

@@ -199,3 +199,63 @@ def test_da_terminale_in_inglese(tmp_path):
     r = subprocess.run([sys.executable, "-m", "tcv.cli", "exec", "prompt.list", "--lang", "it"],
                        capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path)
     assert r.stdout.startswith("results  Spiegami i risultati")
+
+
+# ---------------------------------------------------------------- the starting language: English, unless TCV was in use
+@pytest.fixture
+def senza_sistema_finto(monkeypatch):
+    monkeypatch.delenv("TCV_SYSTEM_LANG")
+    monkeypatch.setattr(lingua, "_codice_di_sistema", lambda: "it_IT")
+    lingua.azzera()
+    casa = Path(os.environ["TCV_HOME"])
+    return casa
+
+
+def test_chi_scarica_tcv_lo_trova_in_inglese(senza_sistema_finto):
+    assert lingua.mai_usato() and lingua.preferenza() == lingua.lingua() == "en" and lingua.fonte() == "default"
+    assert not lingua.file_preferenze().exists()  # leggere non scrive niente
+
+
+def test_chi_usava_gia_tcv_ritrova_la_lingua_di_prima(senza_sistema_finto):
+    senza_sistema_finto.mkdir(parents=True, exist_ok=True)
+    (senza_sistema_finto / "preferences.json").write_text('{"schema": 1, "window": {}}', encoding="utf-8")
+    lingua.azzera()
+    assert not lingua.mai_usato() and lingua.preferenza() == "auto" and lingua.lingua() == "it"
+    lingua.ricorda_prima_volta()
+    assert "language" not in lingua.leggi_preferenze()[0]
+
+
+def test_solo_la_cache_basta_a_dire_che_tcv_era_gia_usato(senza_sistema_finto, monkeypatch, tmp_path):
+    monkeypatch.setenv("TCV_CACHE_DIR", str(tmp_path / "c"))
+    (tmp_path / "c" / "x").mkdir(parents=True)
+    assert not lingua.mai_usato() and lingua.lingua() == "it"
+
+
+def test_auto_scelta_a_mano_segue_il_sistema(senza_sistema_finto, tmp_path):
+    _cambia(tmp_path, "auto")
+    lingua.azzera()
+    assert lingua.preferenza() == "auto" and lingua.lingua() == "it" and lingua.fonte() == "default"
+
+
+def test_il_primo_comando_che_scrive_segna_l_inglese(senza_sistema_finto, tmp_path):
+    ctx = carica(tmp_path)  # la finestra che ricorda dove sta: non deve far credere a un TCV di prima
+    esegui(ctx, "preferences.change", {"window": {"x": 0, "y": 0, "width": 1200, "height": 800}})
+    commit(ctx)
+    assert json.loads(lingua.file_preferenze().read_text(encoding="utf-8"))["language"] == "en"
+    lingua.azzera()
+    assert lingua.lingua() == "en"
+
+
+def _tcv(casa, *argomenti):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TCV_")}
+    env.update(TCV_HOME=str(casa), PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
+    return subprocess.run([sys.executable, "-m", "tcv", *argomenti], capture_output=True, text=True, encoding="utf-8",
+                          env=env, cwd=casa.parent, check=False)
+
+
+def test_dal_terminale_la_prima_volta(tmp_path):
+    casa = tmp_path / "casa"
+    letta = json.loads(_tcv(casa, "exec", "preferences.read", "--json").stdout)["data"]
+    assert (letta["language"], letta["in_use"], letta["source"]) == ("en", "en", "default") and not casa.exists()
+    assert _tcv(casa, "progetti", "elenco").returncode == 0  # un comando qualunque: da qui TCV e' «usato»
+    assert json.loads((casa / "preferences.json").read_text(encoding="utf-8")) == {"schema": 1, "language": "en"}

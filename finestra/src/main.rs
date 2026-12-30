@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = Principale::new()?;
     let preferenze = preferenza.and_then(|ricevi| ricevi.recv_timeout(Duration::from_millis(1500)).ok().flatten());
     let iniziale = lingua::di_partenza().map(str::to_string).or_else(|| preferenze.as_ref().and_then(viste::lingua_di));
-    lingua::imposta(iniziale.as_deref().unwrap_or("it"));
+    lingua::imposta(iniziale.as_deref().unwrap_or("en"));
     let ricordato = match &geometria_data {
         Some(t) => serde_json::from_str::<serde_json::Value>(t).ok().as_ref().and_then(schermo::Posto::da_json),
         None => preferenze.as_ref().and_then(viste::posto_di),

@@ -5,7 +5,7 @@
     python tests/misura/misura.py --con tutti          tutti gli strumenti installati
     python tests/misura/misura.py --confronta          finisce con codice 1 se un caso va peggio di attesi.json
     python tests/misura/misura.py --scrivi             i numeri di oggi diventano quelli attesi
-    python tests/misura/misura.py --tabelle it         le tabelle di PRECISIONE.md, da attesi.json (en: PRECISIONE.en.md)
+    python tests/misura/misura.py --tabelle it         le tabelle di PRECISION.it.md, da attesi.json (en: PRECISION.md)
 
 `verita.json` dice per ogni caso (un file, o una cartella con piu' file) se c'e' davvero un pericolo e di che tipo.
 Un caso risulta segnalato se ha almeno un risultato di sicurezza attivo di gravita' media o piu'. I casi si copiano
@@ -150,7 +150,7 @@ PAROLE = {
 
 
 def tabelle_md(verita: dict, attesi: dict, lingua: str) -> str:
-    """Le tabelle di PRECISIONE.md: dai numeri attesi, cosi' il documento non puo' dire altro."""
+    """Le tabelle di PRECISION.md: dai numeri attesi, cosi' il documento non puo' dire altro."""
     p = PAROLE[lingua]
     trovati = {c: {"?"} for c, v in verita.items() if (c not in attesi["mancati"] if v["pericolo"] else c in attesi["falsi"])}
 
@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--con", choices=sorted(MODI), default="interni", help="quali strumenti usare (predefinito: interni)")
     p.add_argument("--confronta", action="store_true", help="codice 1 se un caso va peggio di attesi.json")
     p.add_argument("--scrivi", action="store_true", help="scrive in attesi.json i numeri di oggi")
-    p.add_argument("--tabelle", choices=sorted(PAROLE), help="stampa le tabelle per PRECISIONE.md dai numeri attesi")
+    p.add_argument("--tabelle", choices=sorted(PAROLE), help="stampa le tabelle per PRECISION.md dai numeri attesi")
     p.add_argument("--report", type=Path, help="usa un report.json gia' fatto sulla cartella casi/, senza analizzare")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):

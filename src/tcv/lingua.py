@@ -1,12 +1,16 @@
-"""La lingua dei testi per le persone: italiano (predefinito) o inglese.
+"""La lingua dei testi per le persone: inglese (quella di partenza) o italiano.
 
 Si sceglie, in quest'ordine:
 1. l'opzione `--lang it|en` sulla riga di comando (vale per ogni comando, anche quelli del registro);
 2. la variabile d'ambiente `TCV_LANG`;
 3. la chiave `lingua` della sezione `[generale]` del `.tcv.toml` (`lingua = "en"`);
 4. la preferenza della persona, `preferences.json` nella cartella di TCV (`preferences.change language=en`);
-5. "auto" (nessuna scelta): la lingua dell'interfaccia del sistema, italiano se comincia con "it", altrimenti
-   inglese. `TCV_SYSTEM_LANG` finge la lingua del sistema (i collaudi la fissano a `it`).
+5. nessuna scelta: inglese. Chi scarica TCV lo trova in inglese e sceglie l'italiano dalle Impostazioni.
+"auto" salvata nelle preferenze e' la lingua dell'interfaccia del sistema: italiano se comincia con "it", altrimenti
+inglese. Fino alla 1.2.1 «nessuna scelta» voleva dire "auto": chi usava gia' TCV (la sua cartella non e' vuota) e non
+ha mai scelto resta su "auto" e ritrova la lingua di prima. Per non confondere i due, un TCV mai usato si segna
+"en" la prima volta che scrive qualcosa (`ricorda_prima_volta()`).
+`TCV_SYSTEM_LANG` finge la lingua del sistema, e che TCV sia gia' stato usato (i collaudi la fissano a `it`).
 
 I testi nel codice restano in italiano: `tr("testo italiano {x}", x=...)` restituisce la traduzione inglese
 presa dal catalogo (`lingue/en/*.json`, chiave = il testo italiano esatto) quando la lingua e' l'inglese,
@@ -48,7 +52,7 @@ from functools import lru_cache
 from importlib import resources
 
 LINGUE = ("it", "en")
-PREDEFINITA = "it"
+PREDEFINITA = "en"
 AMBIENTE = "TCV_LANG"
 
 _scelta: dict[str, str | None] = {"opzione": None, "config": None}
@@ -83,7 +87,7 @@ def fonte() -> str:
         return "env"
     if _scelta["config"]:
         return "config"
-    return "preference" if _valida(preferenza()) else "default"
+    return "preference" if _valida(leggi_preferenze()[0].get("language")) else "default"
 
 
 # ------------------------------------------------------------------ preferenza della persona e sistema
@@ -91,7 +95,7 @@ PREFERENZE = "preferences.json"
 SCHEMA_PREFERENZE = 1
 SCELTE = ("auto", *LINGUE)
 SISTEMA = "TCV_SYSTEM_LANG"
-_memoria: dict = {}  # "preferenza" e "sistema", letti una volta per processo (tr() chiede la lingua spesso)
+_memoria: dict = {}  # "preferenza", "sistema" e "mai_usato", letti una volta per processo (tr() chiede la lingua spesso)
 
 
 def file_preferenze():
@@ -116,11 +120,53 @@ def leggi_preferenze() -> tuple[dict, bool]:
 
 
 def preferenza() -> str:
-    """La lingua scelta dalla persona: `it`, `en` o `auto` (nessuna scelta)."""
+    """La lingua scelta dalla persona: `it`, `en` o `auto` (quella del sistema). Senza una scelta: inglese se TCV non
+    e' mai stato usato qui, altrimenti `auto`, come fino alla 1.2.1."""
     if "preferenza" not in _memoria:
         v = str(leggi_preferenze()[0].get("language") or "").strip().lower()
-        _memoria["preferenza"] = v if v in LINGUE else "auto"
+        _memoria["preferenza"] = v if v in SCELTE else PREDEFINITA if mai_usato() else "auto"
     return _memoria["preferenza"]
+
+
+def mai_usato() -> bool:
+    """TCV non ha ancora scritto niente su questo computer: la sua cartella e la cache mancano o sono vuote."""
+    if os.environ.get(SISTEMA):
+        return False
+    if "mai_usato" not in _memoria:
+        from tcv import luoghi
+        _memoria["mai_usato"] = all(_vuota(c) for c in (luoghi.base(), luoghi.cache()))
+    return _memoria["mai_usato"]
+
+
+def _vuota(cartella) -> bool:
+    try:
+        return not os.listdir(cartella)
+    except FileNotFoundError:
+        return True
+    except OSError:  # c'e' ma non si legge: qualcuno l'ha gia' usata
+        return False
+
+
+def ricorda_prima_volta() -> None:
+    """Un TCV mai usato sta per scrivere nella sua cartella (o l'ha appena fatto): si segna che e' partito in inglese,
+    se no la volta dopo sembrerebbe un TCV di prima. Una preferenza che c'e' gia' non si tocca."""
+    if not mai_usato():
+        return
+    file = file_preferenze()
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with open(file, "x", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"schema": SCHEMA_PREFERENZE, "language": PREDEFINITA}, indent=2) + "\n")
+    except OSError:  # c'e' gia', o la cartella non si puo' scrivere
+        pass
+
+
+def nata_adesso() -> None:
+    """Dopo un comando: se TCV era mai usato e il comando ha lasciato qualcosa nella sua cartella, si segna."""
+    if mai_usato():
+        from tcv import luoghi
+        if not all(_vuota(c) for c in (luoghi.base(), luoghi.cache())):
+            ricorda_prima_volta()
 
 
 def imposta_preferenza(valore: str) -> None:

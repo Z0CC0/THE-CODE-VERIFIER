@@ -392,12 +392,16 @@ SandboxedEnvironment with only the variables that are needed.
 """
 linguaggio = "python"
 sbagliato = '''
-nome = request.args.get("nome", "")
-return render_template_string(f"<p>Ciao {nome}</p>")
+@app.get("/ciao")
+def ciao():
+    nome = request.args.get("nome", "")
+    return render_template_string(f"<p>Ciao {nome}</p>")
 '''
 corretto = '''
-nome = request.args.get("nome", "")
-return render_template_string("<p>Ciao {{ nome }}</p>", nome=nome)
+@app.get("/ciao")
+def ciao():
+    nome = request.args.get("nome", "")
+    return render_template_string("<p>Ciao {{ nome }}</p>", nome=nome)
 '''
 
 [external-to-regex]

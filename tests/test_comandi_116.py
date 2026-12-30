@@ -129,7 +129,7 @@ def test_80_niente_nomi_v7_nell_aiuto_e_nelle_pagine(capsys):
     from tcv import comandi
     from tcv.cli import main
     radice = Path(__file__).resolve().parents[1]
-    assert "tcv stato" not in (radice / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "tcv stato" not in (radice / "AGENTS.md").read_text(encoding="utf-8")
     with pytest.raises(SystemExit):
         main(["--help"])
     assert "tcv stato" not in _io(capsys)[0]

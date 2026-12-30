@@ -1159,7 +1159,7 @@ Each case leaves a note on the finding, which stays in the report:
 
 ## Development
 
-Tests on Linux without GitHub minutes: `scripts\collaudo-linux.cmd` runs them in WSL if present, otherwise in Docker (image `python:3.12-slim`), on a copy of the project. This PC currently has neither WSL nor Docker: WSL needs `wsl --install -d Ubuntu` as administrator and a reboot.
+Tests on Linux without GitHub minutes: `scripts\collaudo-linux.cmd` runs them in WSL if present, otherwise in Docker (image `python:3.12-slim`), on a copy of the project. To get WSL: `wsl --install -d Ubuntu` as administrator and a reboot.
 
 ```
 python -m venv .venv

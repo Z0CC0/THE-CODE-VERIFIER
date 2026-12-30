@@ -165,6 +165,8 @@ def controlla_file(root: Path, nome: str) -> list[Finding]:
                                          "commands, poi describe"), "AGENTS.md"))
     for altro in ("CLAUDE.md", "README.md"):
         p = root / altro
+        if altro == "CLAUDE.md" and not p.is_file():
+            continue  # spesso resta sul PC di chi lavora e non va nel repository: conta solo se c'e'
         if not p.is_file() or "AGENTS.md" not in p.read_text(encoding="utf-8", errors="replace"):
             out.append(_f("guida-rimandi", M_("2.18: {file} deve avere una riga che rimanda ad AGENTS.md", file=altro),
                           altro if p.is_file() else None))

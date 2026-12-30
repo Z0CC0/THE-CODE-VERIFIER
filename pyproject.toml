@@ -9,7 +9,7 @@ description = "Orchestratore di analisi statica: lancia piu' scanner, filtra il 
 readme = "README.md"
 license = { file = "LICENSE" }  # PolyForm Noncommercial 1.0.0 con condizioni aggiuntive: vedi LICENSE
 requires-python = ">=3.11"
-authors = [{ name = "ZoCCo" }]
+authors = [{ name = "Z0CC0" }]
 dependencies = []
 
 [project.optional-dependencies]

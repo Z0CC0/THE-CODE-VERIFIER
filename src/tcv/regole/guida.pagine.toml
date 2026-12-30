@@ -52,26 +52,28 @@ corretto = '''
 [guida-rimandi]
 titolo = "CLAUDE.md o README.md non rimandano ad AGENTS.md"
 significa = """
-CLAUDE.md o README.md nella radice mancano, oppure non hanno una riga che rimanda ad AGENTS.md.
+README.md manca nella radice, oppure README.md o CLAUDE.md (quando c'e') non hanno una riga che rimanda ad
+AGENTS.md.
 """
 perche = """
 Molte AI leggono per primo CLAUDE.md o README.md, non AGENTS.md: senza il rimando non trovano la pagina
 scritta per loro e si arrangiano da sole.
 """
 correggi = """
-Aggiungere a entrambi i file una riga che dice di leggere AGENTS.md. L'elenco dei comandi non va copiato
+Aggiungere a README.md, e a CLAUDE.md se c'e', una riga che dice di leggere AGENTS.md. L'elenco dei comandi non va copiato
 li': sta solo in AGENTS.md e nel comando commands.
 """
 titolo_en = "CLAUDE.md or README.md do not point to AGENTS.md"
 significa_en = """
-CLAUDE.md or README.md are missing from the root, or they have no line pointing to AGENTS.md.
+README.md is missing from the root, or README.md or CLAUDE.md (when it is there) have no line pointing to
+AGENTS.md.
 """
 perche_en = """
 Many AIs read CLAUDE.md or README.md first, not AGENTS.md: without the pointer they do not find the page written
 for them and make do on their own.
 """
 correggi_en = """
-Add to both files a line saying to read AGENTS.md. Do not copy the list of commands there: it lives only in
+Add to README.md, and to CLAUDE.md if it is there, a line saying to read AGENTS.md. Do not copy the list of commands there: it lives only in
 AGENTS.md and in the commands command.
 """
 linguaggio = "testo"

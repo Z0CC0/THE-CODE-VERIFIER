@@ -42,11 +42,29 @@ def test_release_notes_parser():
     assert r[1]["commit"] == "abc1234" and r[1]["notes"] == "- a"
 
 
+def test_release_text_follows_the_language_of_the_entry():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from release_notes import parse_changelog, release_body
+    nuova, vecchia = parse_changelog("## [1.2.2] - d\n\n### In short\n\none\n\n## [1.2.1] - d\n\n### In breve\n\nuna\n")
+    assert (nuova["notes"], vecchia["notes"]) == ("one", "una")
+    assert "Details in the [CHANGELOG]" in release_body(nuova, "1.2.1") and "code changes" in release_body(nuova, "1.2.1")
+    assert "Dettaglio nel [CHANGELOG]" in release_body(vecchia, "1.2.0")
+
+
+def test_english_releases_are_short():
+    """One sentence and at most 8 points: the rest is in the changelog."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from release_notes import parse_changelog
+    for r in parse_changelog((ROOT / "CHANGELOG.md").read_text(encoding="utf-8")):
+        if not r["italian"]:
+            assert r["notes"].count("\n- ") <= 8, r["version"]
+
+
 def test_every_version_has_release_notes():
     sys.path.insert(0, str(ROOT / "scripts"))
     from release_notes import parse_changelog
     for r in parse_changelog((ROOT / "CHANGELOG.md").read_text(encoding="utf-8")):
-        assert len(r["notes"]) > 60, f"{r['version']}: manca «### In breve»"
+        assert len(r["notes"]) > 60, f"{r['version']}: manca «### In short»"
 
 
 def test_publish_creates_missing_and_updates_changed(monkeypatch):

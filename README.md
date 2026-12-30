@@ -1158,7 +1158,7 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 
 ## Sviluppo
 
-I collaudi su Linux senza i minuti di GitHub: `scripts\collaudo-linux.cmd` li fa girare in WSL se c'e', se no in Docker (immagine `python:3.12-slim`), su una copia del progetto. Su questo PC oggi non ci sono ne' WSL ne' Docker: per WSL serve `wsl --install -d Ubuntu` da amministratore e un riavvio.
+I collaudi su Linux senza i minuti di GitHub: `scripts\collaudo-linux.cmd` li fa girare in WSL se c'e', se no in Docker (immagine `python:3.12-slim`), su una copia del progetto. Per avere WSL serve `wsl --install -d Ubuntu` da amministratore e un riavvio.
 
 ```
 python -m venv .venv

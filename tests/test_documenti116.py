@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 RADICE = Path(__file__).resolve().parents[1]
-DOCUMENTI = ("AGENTS.md", "README.md", "README.en.md", "CLAUDE.md", "PLUGIN.md", "src/tcv/skill/SKILL.md")
+DOCUMENTI = ("AGENTS.md", "README.md", "README.en.md", "PLUGIN.md", "src/tcv/skill/SKILL.md")
 
 
 def _testo(nome: str) -> str:

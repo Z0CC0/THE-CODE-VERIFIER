@@ -1741,7 +1741,7 @@ def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None,
         add(targets or ([a.vararg.arg] if a.vararg else []), v)
     for k, v in kwargs.items():
         if k is None:
-            for p in [p for p in fn.params if p not in bound]:
+            for p in [p for p in fn.params if p not in bound and p not in kwargs]:   # lo stesso nome due volte non puo' arrivare
                 add([p], _field(v, p))
             add([a.kwarg.arg] if a.kwarg else [], v)
         elif k in fn.params:

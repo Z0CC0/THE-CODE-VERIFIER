@@ -319,6 +319,8 @@ def test_un_campo_sporco_non_sporca_gli_altri(righe, trova):
 @pytest.mark.parametrize(("chiamata", "trova"), [
     ("crea('a', titolo=v)", False), ("crea('a', titolo='b', percorso=v)", True), ("crea('a', **{'percorso': v})", True),
     ("crea('a', **json.loads(v))", True), ("crea('a', titolo=v, **request.args)", True), ("crea(v)", False),
+    ("Scheda(**{'titolo': v}, percorso='/srv/a')", False), ("Scheda(**request.args, percorso='/srv/a')", False),
+    ("Scheda(titolo='a', **request.args)", True),
 ])
 def test_i_nomi_passati_con_due_asterischi(chiamata, trova):
     """`def crea(nome, **altro): Scheda(**altro)`: arriva a `percorso` solo cio' che qualcuno chiama `percorso`."""

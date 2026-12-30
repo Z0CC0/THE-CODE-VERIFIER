@@ -171,7 +171,8 @@ def test_chiedi_sql_resta_in_sola_lettura(dati_chiedi, query):
 # ------------------------------------------------------------------ 88: flow-js, le funzioni divise
 # Ogni chiamata delle funzioni divise al punto 88 (ingressi e uscita, o lo stato che cambiano) e' registrata su tutti
 # gli alberi salvati dei collaudi di flow-js piu' quelli di CASI_FLOW_JS_116, scritti per toccare ogni ramo; le
-# impronte sono state prese sul codice prima di dividerle. Gli alberi nuovi sono in flow_js_alberi_116.json; per
+# impronte sono state prese sul codice prima di dividerle, e rifatte nella 1.2.2 dopo aver letto uno per uno i risultati
+# cambiati (i controlli che non bastano, il codice dopo il redirect di Next.js). Gli alberi nuovi sono in flow_js_alberi_116.json; per
 # rifarli dopo aver cambiato un caso:
 #     TCV_TOOLS_DIR=<cartella che contiene flow-js/node> python tests/test_pulizia116.py
 ALBERI_116 = Path(__file__).with_name("flow_js_alberi_116.json")
@@ -523,11 +524,16 @@ ipcMain.on("x", (e, p) => {
 }
 
 
+def _segno(p) -> str:
+    """Una prova di un dato: il nome dell'operazione, o la nota di un controllo che non basta."""
+    return repr(p) if not hasattr(p, "tipi") else repr([sorted(p.tipi), str(p.testo), p.file, p.riga, p.se_risolto])
+
+
 def _forma(x):
     """Un valore di flow-js (Value, nodi, insiemi, origini) in forma confrontabile e ordinata."""
     from tcv.tools import flow_js
     if isinstance(x, flow_js.Value):
-        return {"labels": sorted([repr(o), sorted(c), [list(s) for s in t]] for o, (c, t) in x.labels.items()),
+        return {"labels": sorted([repr(o), sorted(map(_segno, c)), [list(s) for s in t]] for o, (c, t) in x.labels.items()),
                 "funcs": sorted(x.funcs), "name": x.name, "cls": x.cls, "ctor": x.ctor,
                 "props": None if x.props is None else sorted([k, _forma(v)] for k, v in x.props.items()),
                 "items": None if x.items is None else [_forma(v) for v in x.items], "sql": x.sql, "html": x.html}
@@ -536,7 +542,7 @@ def _forma(x):
     if isinstance(x, dict):
         return sorted(([_forma(k), _forma(v)] for k, v in x.items()), key=repr)
     if isinstance(x, (set, frozenset)):
-        return sorted(map(repr, x))
+        return sorted(map(_segno, x))
     if x is None or isinstance(x, (str, int, float, bool)):
         return x
     return repr(x)
@@ -567,8 +573,8 @@ def _registra_flow_js(monkeypatch) -> dict[str, list[str]]:
 
     track = W._track
 
-    def _track(self, pat, init, env):
-        track(self, pat, init, env)
+    def _track(self, pat, init, env, costante=False):
+        track(self, pat, init, env, costante)
         segna("_track", [self.mod.path, pat, init], [self.checks, self.relative, self.urls])
     monkeypatch.setattr(W, "_track", _track)
 
@@ -601,9 +607,9 @@ def _tutti_gli_alberi() -> list[dict]:
 
 
 IMPRONTE_FLOW_JS = {
-    "_e_call": "43db963b7b6d0df4", "_guards_call": "e793f07a896e4872", "_member_source": "9ff8d03fba8494e3",
-    "_sinks_of": "b9c9a3e14c5976f4", "_track": "7092972b94787f18", "join": "4e7c17e6355086c7",
-    "library_result": "779b2ee28b580eb7", "trovati": "0d75126718384f28",
+    "_e_call": "0223a4ef56525894", "_guards_call": "2859be3a8d33237b", "_member_source": "1306a762d5cbb1d7",
+    "_sinks_of": "18aa8b9b6418d5ec", "_track": "e377ff6479762aac", "join": "b05136d3926f9b66",
+    "library_result": "36e4e2b156140dbb", "trovati": "e9f56af2cd68989b",
 }
 
 

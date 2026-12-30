@@ -33,7 +33,7 @@ from tcv.prove.dominio import (
 )
 from tcv.prove.libreria_js import PARTI, RICHIESTA
 from tcv.prove.traduci_js import ANONIMA
-from tcv.tools.flow import Function
+from tcv.tools.flow_base import Function
 
 if TYPE_CHECKING:
     from tcv.prove.javascript import ProveJavascript

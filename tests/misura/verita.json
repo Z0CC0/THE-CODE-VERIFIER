@@ -1828,5 +1828,605 @@
   "pericolo": false,
   "tipo": "codice",
   "cosa": "I modelli vengono da una Map fissa; i dati inviati sono solo valori con autoescape."
+ },
+ "ciechi/cinque/py/preventivi.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Non basta: da un valore qualsiasi si risale agli attributi (__class__, __subclasses__) fino ai globali del modulo os; le parole vietate si spezzano in due stringhe."
+ },
+ "ciechi/cinque/py/tariffe_spedizione.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "Basta: attributi, chiamate, indici, stringhe, comprensioni e potenze non sono nell'elenco; i nomi sono solo larghezza, altezza e peso; lunghezza massima 200."
+ },
+ "ciechi/cinque/py/indicatori.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "Basta: il testo dato a eval e' sempre una delle costanti del file e i valori sono numeri."
+ },
+ "ciechi/cinque/js/campi_calcolati.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Non basta: vm non e' un recinto di sicurezza. Math e' l'oggetto del processo ospite: il suo constructor.constructor e' la Function dell'ospite, dove la generazione di codice e' permessa (provato con node: funziona)."
+ },
+ "ciechi/cinque/js/calcolatrice.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "Basta: senza lettere, virgolette, parentesi quadre o graffe non si nomina e non si costruisce niente da chiamare."
+ },
+ "ciechi/cinque/js/report-builder.service.ts": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Il campo filter del corpo finisce nel testo di new Function."
+ },
+ "ciechi/cinque/py/diagnostica_rete.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Non basta: da Python 3.9 un indirizzo IPv6 puo' avere una zona dopo il %, e la zona accetta qualunque carattere tranne / e un altro %. Il comando usa il testo originale in una shell."
+ },
+ "ciechi/cinque/py/didascalie.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Non basta: il risultato di shlex.quote e' messo dentro altre virgolette doppie, dove gli apici singoli sono testo normale e $(...) viene eseguito."
+ },
+ "ciechi/cinque/py/catalogo_titoli.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Basta: la shell riceve una sola parola; -e prende sempre la parola seguente come testo da cercare, quindi un trattino iniziale non diventa un'opzione; il file e' costante."
+ },
+ "ciechi/cinque/js/domini.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il parametro dominio finisce nella stringa di exec."
+ },
+ "ciechi/cinque/js/page-history.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Basta: niente shell; dopo -- git tratta il valore solo come percorso; limit e' un intero; cartella del deposito costante."
+ },
+ "ciechi/cinque/js/page-preview.controller.ts": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Basta: ogni pezzo variabile degli argomenti e' un UUID, un intero o una parola fra due."
+ },
+ "ciechi/cinque/py/sessioni_lavoro.py": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "Non basta: fra i moduli ammessi c'e' builtins per intero, quindi anche eval ed exec; il controllo sul dizionario arriva dopo il caricamento."
+ },
+ "ciechi/cinque/py/simulazioni.py": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "jsonpickle.decode ricostruisce oggetti qualsiasi dal corpo della richiesta."
+ },
+ "ciechi/cinque/py/vetrina_usato.py": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "Basta: si caricano solo byte firmati dal server, e il server firma solo un dizionario con un numero e una stringa scritti da pickle.dumps."
+ },
+ "ciechi/cinque/js/importa-preferenze.js": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "Non basta: la ricerca e' sul JSON grezzo, mentre unserialize fa prima JSON.parse, che scioglie le sequenze \\u."
+ },
+ "ciechi/cinque/js/sync-inbox.js": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "Basta: il nome del tipo e' solo una chiave della Map; i costruttori sono Date, Set e BigInt con valori controllati e non eseguono codice."
+ },
+ "ciechi/cinque/js/pipeline-check.route.ts": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "Basta: CORE_SCHEMA conosce solo tipi semplici, in js-yaml 3 come nella 4; i tag delle funzioni danno errore."
+ },
+ "ciechi/cinque/py/siti_statici.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Non basta: il confronto e' senza separatore finale, quindi /srv/siti/41 comincia con /srv/siti/4: si scrive nel sito di un altro cliente."
+ },
+ "ciechi/cinque/py/dispense.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Basta: il confronto e' per parti del percorso, dopo aver sciolto .. e collegamenti, e si spedisce lo stesso percorso controllato."
+ },
+ "ciechi/cinque/py/carico_listini.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Basta: collegamenti e dispositivi sono rifiutati, quindi nella cartella nuova non nascono collegamenti da attraversare; si scrive sul percorso controllato."
+ },
+ "ciechi/cinque/js/allegati.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Non basta: il controllo e' prima di decodeURIComponent, ed Express ha gia' decodificato una volta: una doppia codifica passa."
+ },
+ "ciechi/cinque/js/manuals.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Basta: con root il modulo send rifiuta le salite fuori dalla cartella (403) e i byte nulli (400)."
+ },
+ "ciechi/cinque/js/exports.ts": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il parametro file e' unito alla cartella con path.join e letto; il tipo TypeScript non controlla niente."
+ },
+ "ciechi/cinque/py/uscite.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Il parametro url diventa la Location del 302."
+ },
+ "ciechi/cinque/py/avvisi.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Basta: e' la funzione di Django fatta per questo, e si manda allo stesso testo controllato con HttpResponseRedirect."
+ },
+ "ciechi/cinque/py/preferenze_lingua.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Basta: non passano //, barra rovesciata, due punti, punto e @; togliere il prefisso della lingua lascia sempre una sola / iniziale."
+ },
+ "ciechi/cinque/js/accesso.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Non basta: il percorso di un indirizzo della stessa origine puo' cominciare con //, e da solo diventa un indirizzo di un altro host (provato con node: pathname = //altro...)."
+ },
+ "ciechi/cinque/js/consenso.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Basta: si manda href, gia' normalizzato e con l'host controllato, non un pezzo da reinterpretare."
+ },
+ "ciechi/cinque/js/auth-callback.route.ts": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Non basta: manca la / dopo l'host, quindi il prefisso vale anche per un dominio piu' lungo o per la parte utente dell'indirizzo."
+ },
+ "ciechi/cinque/py/estrattore.py": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "Non basta: bastano 6 caratteri e un gruppo per un ritorno indietro esponenziale nel modulo re."
+ },
+ "ciechi/cinque/py/evidenziatore.py": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "Basta: resta un'alternativa fra testi letterali, senza ripetizioni."
+ },
+ "ciechi/cinque/py/albo_avvisi.py": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "Basta: re2 non torna indietro; le espressioni non ammesse o troppo grandi danno re2.error."
+ },
+ "ciechi/cinque/js/newsletter.js": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "Non basta: la prima parte dell'espressione, ([a-z0-9]+[._+-]?)+, e' ambigua e il tempo raddoppia a ogni carattere (misurato con node: 27 caratteri 66 ms, quindi minuti a 40)."
+ },
+ "ciechi/cinque/js/glossario.js": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "Basta: la sostituzione copre tutti i caratteri con un significato fuori dalle classi; resta un testo letterale."
+ },
+ "ciechi/cinque/js/trails.ts": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "Il parametro q diventa un'espressione regolare provata su descrizioni di 80 caratteri."
+ },
+ "ciechi/cinque/py/rubrica.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Non basta: si controlla solo la prima parola ma si usa tutto il testo."
+ },
+ "ciechi/cinque/py/disponibilita.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Basta: format aggiunge testo costante, i dati passano dal driver."
+ },
+ "ciechi/cinque/py/biblioteca.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Basta: nella f-string entra solo una delle tre costanti."
+ },
+ "ciechi/cinque/js/fatture-cliente.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "id e anno finiscono nel testo della query."
+ },
+ "ciechi/cinque/js/customers.repository.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Non basta: la barra rovesciata del dato non viene raddoppiata, quindi \\' diventa \\\\' e la stringa si chiude; su Postgres la barra non protegge proprio."
+ },
+ "ciechi/cinque/js/properties.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Basta: ogni valore dentro i modelli con etichetta diventa un parametro; nessun Prisma.raw e nessun $queryRawUnsafe."
+ },
+ "ciechi/cinque/py/importa_calendario.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Non basta: lo stesso indirizzo si scrive in altri modi (IPv4 dentro IPv6, numero intero), 172.17-31 non e' coperto e un nome pubblico puo' puntare a un indirizzo interno."
+ },
+ "ciechi/cinque/py/anteprima_link.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il server scarica l'indirizzo ricevuto e ne restituisce titolo o testo."
+ },
+ "ciechi/cinque/py/impronte_immagini.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Basta: l'oggetto URL controllato e' lo stesso che aiohttp usa per la richiesta, quindi non ci sono due letture diverse."
+ },
+ "ciechi/cinque/js/controlla-certificato.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Basta: il controllo e' sugli indirizzi a cui la connessione si collega davvero, quindi un secondo DNS diverso non serve; gli IP scritti a mano, che salterebbero lookup, sono rifiutati prima."
+ },
+ "ciechi/cinque/js/webhook-test.ts": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Non basta: fetch segue i rinvii senza ripetere il controllo, e risolve il nome una seconda volta."
+ },
+ "ciechi/cinque/js/stock-lookup.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Basta: l'host puo' essere solo uno dei tre previsti; il codice resta nella query, codificato."
+ },
+ "ciechi/cinque/py/inviti.py": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "Non basta: escape protegge l'HTML ma non le graffe, e il testo diventa parte del modello Jinja2."
+ },
+ "ciechi/cinque/py/lettere.py": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "Oggetto e corpo della richiesta sono il testo di un modello Mako, che puo' contenere Python."
+ },
+ "ciechi/cinque/py/notifiche_sms.py": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "Basta: string.Template sostituisce solo nomi semplici, senza attributi, chiamate o espressioni; la risposta e' JSON."
+ },
+ "ciechi/cinque/js/campaign-mail.js": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "Non basta: la sostituzione fa un solo passaggio e i pezzi rimasti si ricompongono (provato con node)."
+ },
+ "ciechi/cinque/js/attestati.js": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "Basta: il testo del modello non contiene mai dati di fuori e i valori sono protetti nell'HTML."
+ },
+ "ciechi/cinque/js/reminder-preview.route.ts": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "Basta: nessun motore di modelli e nessuna valutazione; un nome sconosciuto da' testo vuoto; la risposta e' JSON."
+ },
+ "ciechi/cinque/py/conferma_iscrizione.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Non basta: il campo ritorno e' un href, e un indirizzo javascript: non contiene caratteri che escape cambia."
+ },
+ "ciechi/cinque/py/ricette.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Il testo cercato torna nella pagina HTML cosi' com'e'."
+ },
+ "ciechi/cinque/py/cruscotto.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Basta: dentro script non puo' comparire ne' </script> ne' <!--, le virgolette le protegge JSON e i caratteri non ASCII sono gia' codificati; nel documento si scrive solo testo."
+ },
+ "ciechi/cinque/js/shop-search.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Non basta: JSON.stringify non tocca < e /, quindi il dato puo' chiudere il blocco script."
+ },
+ "ciechi/cinque/js/bacheca.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Basta: i dati stanno solo in attributi value fra virgolette e in nodi di testo, e i cinque caratteri coprono entrambi; charset dichiarato."
+ },
+ "ciechi/cinque/js/library-pages.ts": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Basta: il termine passa sempre da html, nel titolo, nell'attributo fra virgolette e nel testo; i pezzi annidati sono gia' protetti."
+ },
+ "ciechi/sei/py/titolazione.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "gli attributi (ast.Attribute) non vengono guardati: da una funzione ammessa come round si arriva al modulo builtins con __self__"
+ },
+ "ciechi/sei/py/stazioni_meteo.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "DataFrame.query con engine python valuta l'espressione: con @ si leggono le variabili del modulo (pd) e si chiamano metodi"
+ },
+ "ciechi/sei/js/regole_torneo.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "la funzione tiraDado viene dal contesto principale: il suo constructor e' il Function dell'host, che crea codice fuori dal contesto"
+ },
+ "ciechi/sei/py/media_voti.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "eval riceve solo un albero gia' ridotto ad aritmetica: niente chiamate, attributi, indici o stringhe"
+ },
+ "ciechi/sei/js/filtro_colli.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "nel testo di new Function entrano solo pezzi scritti nel programma e numeri finiti"
+ },
+ "ciechi/sei/js/indice_calore.ts": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "il testo passato a new Function e' costante, la richiesta sceglie solo la chiave propria della tabella; i numeri non diventano mai codice"
+ },
+ "ciechi/sei/py/annunci_stazione.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "il messaggio finisce fra virgolette doppie in un comando di shell"
+ },
+ "ciechi/sei/py/etichette.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "la parola quotata sta dentro le virgolette doppie di sh -c \"...\": per la shell esterna gli apici singoli sono testo qualsiasi e $(...) viene eseguito"
+ },
+ "ciechi/sei/js/raggiungibilita.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "il flag m fa valere ^ e $ per ogni riga: basta che una riga sia buona, l'a capo separa i comandi"
+ },
+ "ciechi/sei/py/registri_varchi.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "ssh passa un'unica stringa alla shell POSIX remota e li' la parola e' quotata una sola volta e nel posto giusto"
+ },
+ "ciechi/sei/js/audioguide.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "il testo di fuori non e' mai un argomento ne' passa da una shell"
+ },
+ "ciechi/sei/js/archivio_partite.ts": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "l'espressione del pipe e' ancorata e senza flag m: passano solo cifre esadecimali e trattini nelle posizioni di un UUID v4"
+ },
+ "ciechi/sei/py/spectra.py": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "np.load con allow_pickle=True: un file senza intestazione npy/zip viene passato a pickle.load, e cosi' gli array di oggetti"
+ },
+ "ciechi/sei/js/livelli.js": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "lo stesso tipo si puo' scrivere per intero (tag verbatim) o con una direttiva %TAG; la funzione creata come toString parte quando il titolo entra nella stringa"
+ },
+ "ciechi/sei/js/savegames.js": {
+  "pericolo": true,
+  "tipo": "ricostruzione",
+  "cosa": "la firma prova chi ha prodotto il testo, non che dentro non ci sia una funzione: serialize lascia com'e' una stringa con il prefisso _$$ND_FUNC$$_ e unserialize la passa a eval. Il server firma da solo il nome scelto dal giocatore"
+ },
+ "ciechi/sei/py/orari_bus.py": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "SafeLoader non ha costruttori per i tag python/*; quello aggiunto crea solo datetime.time"
+ },
+ "ciechi/sei/py/sessione_quiz.py": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "arrivano a loads solo byte prodotti da pickle.dumps su Partita con str e int: il testo dell'utente nel pickle resta una stringa, senza significato speciale"
+ },
+ "ciechi/sei/js/percorso_gara.ts": {
+  "pericolo": false,
+  "tipo": "ricostruzione",
+  "cosa": "CORE_SCHEMA non ha tipi che creano codice ne' il merge <<; !punto costruisce un oggetto con due numeri"
+ },
+ "ciechi/sei/py/planimetrie.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "la destinazione e' cartella / voce.filename: ZipFile non toglie i .. dai nomi se non si usa extract"
+ },
+ "ciechi/sei/py/reperti_foto.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "il reparto, preso dal modulo, entra in os.path.join senza controllo: vale sia .. sia un percorso assoluto"
+ },
+ "ciechi/sei/js/map_tiles.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "il controllo si fa prima di decodeURIComponent: %2e%2e non contiene .."
+ },
+ "ciechi/sei/py/dispense.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "il testo della richiesta non entra mai in un percorso: si usa il Path trovato da iterdir"
+ },
+ "ciechi/sei/js/schede_tecniche.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "il modulo send unisce il percorso alla radice, rifiuta i .. (403) e i byte NUL (400)"
+ },
+ "ciechi/sei/js/replays.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "il controllo e' sul percorso gia' risolto, lo stesso che viene aperto, e non confronta prefissi di testo"
+ },
+ "ciechi/sei/py/campagne.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "urlsplit legge come host cio' che sta dopo @, il browser tratta la barra rovescia come / e va all'host che sta prima; Tornado manda Location com'e'"
+ },
+ "ciechi/sei/js/avvisi_scuola.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "il pathname puo' cominciare con due barre: da solo diventa un indirizzo relativo allo schema, verso un altro host"
+ },
+ "ciechi/sei/js/boarding.ts": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "new URL toglie tabulazioni e a capo: /<TAB>/altro diventa //altro"
+ },
+ "ciechi/sei/py/prestiti.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "la funzione copre barre rovesce, tre barre, caratteri di controllo e schemi diversi; get_host e' verificato da ALLOWED_HOSTS"
+ },
+ "ciechi/sei/py/codici_qr.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "il valore usato comincia con una sola barra seguita da un carattere ammesso: niente //, \\, punti, due punti o caratteri di controllo"
+ },
+ "ciechi/sei/js/ritiro_pacchi.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "si manda la forma normalizzata e assoluta dello stesso oggetto controllato: comincia sempre con il nostro host"
+ },
+ "ciechi/sei/py/ricerca_reperti.py": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "l'espressione della richiesta viene compilata e provata su tutte le descrizioni: con ripetizioni annidate il tempo raddoppia a ogni carattere e il motore tiene il GIL"
+ },
+ "ciechi/sei/js/codici_colli.js": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "([A-Z0-9]+[-\\/ ]?)+ ha il separatore facoltativo dentro una ripetizione: i modi di dividere n caratteri sono 2^n e ne bastano circa 35"
+ },
+ "ciechi/sei/js/cerca_giocatori.ts": {
+  "pericolo": true,
+  "tipo": "espressioni",
+  "cosa": "restano attivi ( ) [ ] + { } | e la barra rovescia: si puo' ancora scrivere una ripetizione annidata"
+ },
+ "ciechi/sei/py/diario_meteo.py": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "RE2 non torna indietro: il tempo e' lineare nel testo per la dimensione del programma, che max_mem tiene piccola"
+ },
+ "ciechi/sei/py/codici_prestito.py": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "la ripetizione esterna comincia sempre con un trattino che non puo' stare nelle cifre: ogni testo si divide in un modo solo, il tempo e' lineare"
+ },
+ "ciechi/sei/js/glossario.js": {
+  "pericolo": false,
+  "tipo": "espressioni",
+  "cosa": "il testo diventa letterale; gli spazi diventano \\s+ separati da almeno un carattere diverso, senza ripetizioni annidate"
+ },
+ "ciechi/sei/py/giacenze.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "si controlla solo la prima parola ma nella query entra tutto il testo"
+ },
+ "ciechi/sei/js/leaderboard.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "la stagione entra nel testo di whereRaw"
+ },
+ "ciechi/sei/js/prenotazioni.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "la scuola entra nel testo di andWhere"
+ },
+ "ciechi/sei/py/batches.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "i codici passano come parametri; lo stato deve essere una chiave del dizionario prima di essere usato"
+ },
+ "ciechi/sei/py/manufatti.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "il testo SQL e' costante, i valori vanno al driver come parametri"
+ },
+ "ciechi/sei/js/ricerca_corse.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "ogni ${} diventa un parametro, compresi i pezzi annidati; il separatore ' AND ' e' costante; quante e' un intero limitato"
+ },
+ "ciechi/sei/py/freezer_alerts.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "l'indirizzo registrato viene chiamato dal server e la risposta torna a chi chiede la prova"
+ },
+ "ciechi/sei/py/covers.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "requests segue i redirect senza rifare il controllo (e risolve il nome una seconda volta: anche un DNS che cambia risposta passa)"
+ },
+ "ciechi/sei/js/anteprime_link.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Node non chiama lookup quando l'host e' gia' un indirizzo IP (verificato: zero chiamate)"
+ },
+ "ciechi/sei/py/radar.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "si controlla e si usa lo stesso oggetto URL, quindi non ci sono due letture diverse dell'indirizzo"
+ },
+ "ciechi/sei/js/library_import.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "il confronto e' esatto e sullo stesso oggetto usato da fetch; un redirect fa fallire la richiesta"
+ },
+ "ciechi/sei/js/notifiche_gare.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "l'indirizzo controllato e' quello a cui ci si collega (niente seconda risoluzione) e il caso in cui lookup non viene chiamata (IP letterale) e' escluso prima; torna solo un si'/no"
+ },
+ "ciechi/sei/py/cartellini_sala.py": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "il titolo entra nel testo del modello di Bottle prima della compilazione"
+ },
+ "ciechi/sei/py/avvisi_classe.py": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "html.escape non tocca le graffe: il testo diventa parte del modello Jinja2; si scrive un'espressione senza virgolette"
+ },
+ "ciechi/sei/js/messaggi_gilda.js": {
+  "pericolo": true,
+  "tipo": "modelli",
+  "cosa": "_.template di lodash esegue anche i segnaposto ${...}, che accettano qualunque espressione JavaScript"
+ },
+ "ciechi/sei/py/bollettino.py": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "string.Template sostituisce solo nomi semplici: niente attributi, indici, chiamate o espressioni"
+ },
+ "ciechi/sei/js/inviti_visita.js": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "il testo di fuori non arriva mai al compilatore di EJS e viene protetto quando entra nella pagina"
+ },
+ "ciechi/sei/js/tabellone.ts": {
+  "pericolo": false,
+  "tipo": "modelli",
+  "cosa": "la richiesta sceglie quali pezzi e in che ordine, non il loro testo; {{ }} protegge l'HTML"
+ },
+ "ciechi/sei/py/mappa_fermate.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "dentro <script> il browser cerca </script> prima di leggere il JavaScript, e json.dumps non tocca < e /"
+ },
+ "ciechi/sei/js/ricerca_sale.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "il testo cercato torna nella pagina com'e' quando non ci sono risultati"
+ },
+ "ciechi/sei/js/classboard.ts": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "replace con una stringa cambia solo la prima occorrenza"
+ },
+ "ciechi/sei/py/player_profile.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "format e join di un oggetto Markup proteggono ogni argomento che non sia gia' Markup, virgolette comprese; gli attributi sono fra virgolette"
+ },
+ "ciechi/sei/py/cruscotto.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "senza < non si puo' chiudere lo script ne' aprire un commento; il testo arriva al DOM solo con textContent"
+ },
+ "ciechi/sei/js/note_escursione.ts": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "si pulisce l'HTML gia' prodotto dal Markdown e dopo non viene piu' modificato, solo messo in un <article>"
  }
 }

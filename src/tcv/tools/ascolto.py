@@ -5,7 +5,8 @@ web che arriva solo da questo computer pesa un livello in meno.
 Avvii letti:
 - nel codice Python: uvicorn.run / uvicorn.Config (host predefinito 127.0.0.1), app.run di Flask, Quart e Sanic
   (127.0.0.1), SocketIO.run (127.0.0.1), waitress.serve e aiohttp web.run_app (tutta la rete se non si dice);
-  hypercorn.asyncio.serve (host in una configurazione a parte: non leggibile);
+  hypercorn.asyncio.serve (host in una configurazione a parte: non leggibile); HTTPServer((host, porta), Gestore) e
+  simili della libreria di Python;
 - nelle righe di comando (script, Dockerfile, Procfile, launch.json, liste di argomenti in Python):
   uvicorn mod:app [--host H] (127.0.0.1), gunicorn e hypercorn mod:app [-b H:P] (127.0.0.1:8000).
 Un host scritto in un modo che non si legge (una variabile, un'espressione) vale come tutta la rete. I collaudi
@@ -37,6 +38,9 @@ _AVVII_PY = {
     "waitress.serve": (None, None), "aiohttp.web.run_app": (None, None),
     "hypercorn.asyncio.serve": ("", None), "hypercorn.trio.serve": ("", None),
 }
+# server della libreria di Python: l'indirizzo e' la coppia (host, porta), poi la classe che risponde
+_SERVER_PY = {f"{m}.{c}" for m, classi in (("http.server", ("HTTPServer", "ThreadingHTTPServer")),
+                                          ("socketserver", ("TCPServer", "ThreadingTCPServer"))) for c in classi}
 MAX_BYTE = 512 * 1024
 
 
@@ -73,6 +77,7 @@ class _InfoPy:
     da_dove: dict[str, tuple[str, str | None]] = field(default_factory=dict)  # nome -> (modulo, attributo)
     chiamati: dict[str, str] = field(default_factory=dict)  # nome -> ultima parte della chiamata che lo crea
     importati: set[str] = field(default_factory=set)  # moduli importati (nomi assoluti)
+    classi: dict[str, ast.ClassDef] = field(default_factory=dict)
 
 
 class Ascolti:
@@ -84,8 +89,10 @@ class Ascolti:
         self.moduli = _moduli(sources)
         self._info: dict[str, _InfoPy | None] = {}
         self.avvii: list[Avvio] = []
+        derivati = [f"{c}(" for t in self.sources.values() if "HTTPServer" in t or "TCPServer" in t
+                    for c in re.findall(r"^[ \t]*class[ \t]+(\w+)\([^)]*(?:HTTP|TCP)Server\b", t, re.MULTILINE)]
         for rel, testo in self.sources.items():
-            if any(c in testo for c in (*_COMANDI, "waitress", "aiohttp", ".run(")):
+            if any(c in testo for c in (*_COMANDI, "waitress", "aiohttp", ".run(", "HTTPServer", "TCPServer", *derivati)):
                 self._avvii_python(rel, testo)
         gunicorn_conf = next((f for f in files if f in ("gunicorn.conf.py", "gunicorn_conf.py")), None)
         self._bind_gunicorn = _bind_da_conf(sources.get(gunicorn_conf, "")) if gunicorn_conf else None
@@ -143,6 +150,8 @@ class Ascolti:
             nome = _nome_pieno(nodo.func, info)
             if nome in _AVVII_PY:
                 self._avvio_noto(rel, nodo, nome, info)
+            elif nodo.args and self._e_server(nodo.func, rel, info):
+                self._avvio_di_python(rel, nodo, info)
             elif (isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "run"
                   and isinstance(nodo.func.value, ast.Name) and self._app_con_run(nodo.func.value.id, rel, info)):
                 self._avvio_con_run(rel, nodo, info)
@@ -172,6 +181,38 @@ class Ascolti:
         else:
             valore = _testo_fisso(host)
         self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
+
+    def _classe(self, nodo: ast.expr, rel: str, info: _InfoPy) -> tuple[ast.ClassDef | None, str, _InfoPy]:
+        """La classe del progetto di cui parla un nome, con il file dove sta."""
+        if isinstance(nodo, ast.Name) and nodo.id in info.classi:
+            return info.classi[nodo.id], rel, info
+        modulo, _, nome = _nome_pieno(nodo, info).rpartition(".")
+        for f in self._risolvi(modulo) if modulo else ():
+            altro = self._info_di(f)
+            if altro is not None and nome in altro.classi:
+                return altro.classi[nome], f, altro
+        return None, rel, info
+
+    def _e_server(self, nodo: ast.expr, rel: str, info: _InfoPy, passi: int = 0) -> bool:
+        """HTTPServer, o una classe del progetto che viene da li' (`class Server(ThreadingHTTPServer)`)."""
+        if _nome_pieno(nodo, info) in _SERVER_PY:
+            return True
+        classe, f, dove = self._classe(nodo, rel, info)
+        return classe is not None and passi < 5 and any(self._e_server(b, f, dove, passi + 1) for b in classe.bases)
+
+    def _avvio_di_python(self, rel: str, nodo: ast.Call, info: _InfoPy) -> None:
+        """HTTPServer(("127.0.0.1", 8000), Gestore): il file del Gestore, o questo se la classe e' scritta in una funzione.
+        Una classe che scrive l'indirizzo nel suo `__init__` lo passa a `super().__init__`."""
+        classe, f, dove = self._classe(nodo.func, rel, info)
+        for n in ast.walk(classe) if classe is not None and not isinstance(nodo.args[0], ast.Tuple) else ():
+            if isinstance(n, ast.Call) and n.args and isinstance(n.func, ast.Attribute) and n.func.attr == "__init__" \
+                    and isinstance(n.func.value, ast.Call) and getattr(n.func.value.func, "id", "") == "super":
+                nodo, rel, info = n, f, dove
+                break
+        indirizzo = nodo.args[0]
+        host = _testo_fisso(indirizzo.elts[0]) if isinstance(indirizzo, ast.Tuple) and indirizzo.elts else ""
+        gestore = nodo.args[1] if len(nodo.args) > 1 else _kw(nodo, "RequestHandlerClass")
+        self._aggiungi(rel, nodo.lineno, self._bersagli(gestore, rel, info) or [rel], host)
 
     def _avvio_con_run(self, rel: str, nodo: ast.Call, info: _InfoPy) -> None:
         """app.run(...) di Flask e simili, socketio.run(app, ...): senza host ascolta su 127.0.0.1."""
@@ -293,7 +334,9 @@ def _leggi_info(albero: ast.Module, rel: str) -> _InfoPy:
     info = _InfoPy()
     pacchetto = list(PurePosixPath(rel).parent.parts)
     for nodo in ast.walk(albero):
-        if isinstance(nodo, ast.Import):
+        if isinstance(nodo, ast.ClassDef):
+            info.classi.setdefault(nodo.name, nodo)
+        elif isinstance(nodo, ast.Import):
             for a in nodo.names:
                 info.importati.add(a.name)
                 info.da_dove[a.asname or a.name.split(".")[0]] = (a.name if a.asname else a.name.split(".")[0], None)

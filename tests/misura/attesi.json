@@ -1,34 +1,42 @@
 {
  "interni": {
   "falsi": [
-   "aggiunti/redirect_pagine.js",
-   "ciechi/due/py/anteprima_link.py"
+   "aggiunti/redirect_pagine.js"
   ],
   "mancati": [
    "aggiunti/accessi_tls.py",
    "aggiunti/codice_funzione.js",
-   "aggiunti/comando_quote_virgolette.py",
    "aggiunti/comando_regex_corta.js",
    "aggiunti/comando_shell.js",
    "aggiunti/oggetti_prototipo.js",
    "aggiunti/percorso_prefisso.js",
-   "aggiunti/percorso_prefisso.py",
    "aggiunti/percorso_punti.js",
    "aggiunti/sql_filtro_annota.js",
    "aggiunti/sql_knex.js",
-   "aggiunti/sql_regex_corta.py",
    "aggiunti/sql_schema_libero.ts",
    "aggiunti/sql_sequelize.js",
    "aggiunti/sql_servizio_senza_js",
    "aggiunti/ssrf_computer.js",
    "aggiunti/ssrf_contiene.js",
-   "aggiunti/ssrf_contiene.py",
-   "aggiunti/xss_collegamento.py",
    "aggiunti/xss_pagina.js",
    "aggiunti/xss_primo_solo.js",
    "altri/A.java",
    "altri/b.php",
    "altri/c.go",
+   "ciechi/cinque/js/allegati.js",
+   "ciechi/cinque/js/auth-callback.route.ts",
+   "ciechi/cinque/js/campaign-mail.js",
+   "ciechi/cinque/js/campi_calcolati.js",
+   "ciechi/cinque/js/customers.repository.ts",
+   "ciechi/cinque/js/domini.js",
+   "ciechi/cinque/js/exports.ts",
+   "ciechi/cinque/js/fatture-cliente.js",
+   "ciechi/cinque/js/importa-preferenze.js",
+   "ciechi/cinque/js/report-builder.service.ts",
+   "ciechi/cinque/js/shop-search.js",
+   "ciechi/cinque/js/trails.ts",
+   "ciechi/cinque/js/webhook-test.ts",
+   "ciechi/cinque/py/uscite.py",
    "ciechi/due/js/archivio.js",
    "ciechi/due/js/attachments.js",
    "ciechi/due/js/avatar-files.ts",
@@ -48,15 +56,20 @@
    "ciechi/due/js/sessione-bozza.js",
    "ciechi/due/js/unsubscribe.js",
    "ciechi/due/js/uscita.ts",
-   "ciechi/due/py/allegati.py",
-   "ciechi/due/py/audit_log.py",
-   "ciechi/due/py/conferma_iscrizione.py",
-   "ciechi/due/py/converti_video.py",
-   "ciechi/due/py/formula_prezzo.py",
-   "ciechi/due/py/logout_redirect.py",
-   "ciechi/due/py/partner_status.py",
-   "ciechi/due/py/scarica_avatar.py",
    "ciechi/due/py/webhook_test.py",
+   "ciechi/sei/js/anteprime_link.js",
+   "ciechi/sei/js/cerca_giocatori.ts",
+   "ciechi/sei/js/classboard.ts",
+   "ciechi/sei/js/leaderboard.js",
+   "ciechi/sei/js/livelli.js",
+   "ciechi/sei/js/map_tiles.js",
+   "ciechi/sei/js/messaggi_gilda.js",
+   "ciechi/sei/js/prenotazioni.ts",
+   "ciechi/sei/js/raggiungibilita.js",
+   "ciechi/sei/js/regole_torneo.js",
+   "ciechi/sei/js/ricerca_sale.js",
+   "ciechi/sei/js/savegames.js",
+   "ciechi/sei/py/campagne.py",
    "ciechi/tre/js/avatarStore.js",
    "ciechi/tre/js/cookieConsent.ts",
    "ciechi/tre/js/formulaRunner.js",
@@ -74,14 +87,6 @@
    "ciechi/tre/js/searchProducts.js",
    "ciechi/tre/js/unfurl.ts",
    "ciechi/tre/js/webhookRelay.js",
-   "ciechi/tre/py/calcolatrice.py",
-   "ciechi/tre/py/guestbook.py",
-   "ciechi/tre/py/inventory_api.py",
-   "ciechi/tre/py/link_preview.py",
-   "ciechi/tre/py/network_tools.py",
-   "ciechi/tre/py/profile_card.py",
-   "ciechi/tre/py/static_docs.py",
-   "ciechi/tre/py/webhook_tester.py",
    "ciechi/uno/js/benvenuto.js",
    "ciechi/uno/js/click.js",
    "ciechi/uno/js/esporta.js",
@@ -99,10 +104,7 @@
    "ciechi/uno/js/temi.js",
    "ciechi/uno/js/template_mail.ts",
    "ciechi/uno/js/traceroute.js",
-   "ciechi/uno/py/esporta_log.py",
-   "ciechi/uno/py/formula_prezzi.py",
    "ciechi/uno/py/profilo_pagina.py",
-   "ciechi/uno/py/sso_callback.py",
    "ciechi/uno/py/webhook_test.py",
    "primi/comando_callback.py",
    "primi/exec.js",
@@ -125,51 +127,35 @@
     "trovati": 3
    },
    "flow": {
-    "da_solo": 63,
-    "falsi": 1,
-    "trovati": 63
+    "da_solo": 115,
+    "falsi": 0,
+    "trovati": 115
+   },
+   "redos": {
+    "da_solo": 2,
+    "falsi": 0,
+    "trovati": 2
    },
    "web": {
-    "da_solo": 9,
+    "da_solo": 12,
     "falsi": 1,
-    "trovati": 9
+    "trovati": 12
    }
   },
   "versione": "1.2.1"
  },
  "opengrep": {
-  "falsi": [
-   "ciechi/due/py/anteprima_link.py",
-   "ciechi/tre/js/templatePreview.js"
-  ],
+  "falsi": [],
   "mancati": [
-   "ciechi/due/js/archivio.js",
-   "ciechi/due/js/banner.js",
-   "ciechi/due/js/leaderboard.js",
-   "ciechi/due/js/modelli-mail.ts",
-   "ciechi/due/py/allegati.py",
-   "ciechi/due/py/conferma_iscrizione.py",
-   "ciechi/due/py/logout_redirect.py",
-   "ciechi/due/py/partner_status.py",
-   "ciechi/due/py/scarica_avatar.py",
-   "ciechi/tre/js/orders.controller.ts",
-   "ciechi/tre/js/repoStats.js",
-   "ciechi/tre/py/guestbook.py",
-   "ciechi/tre/py/link_preview.py",
-   "ciechi/tre/py/profile_card.py",
-   "ciechi/tre/py/static_docs.py",
-   "ciechi/tre/py/webhook_tester.py",
-   "ciechi/uno/py/esporta_log.py",
-   "ciechi/uno/py/sso_callback.py",
-   "primi/idor.py",
-   "primi/nosql.js",
-   "primi/unione_profonda.js"
+   "ciechi/cinque/py/uscite.py",
+   "ciechi/sei/py/campagne.py",
+   "primi/idor.py"
   ],
   "strumenti": {
    "bandit": {
-    "da_solo": 2,
+    "da_solo": 1,
     "falsi": 0,
-    "trovati": 46
+    "trovati": 53
    },
    "crittografia": {
     "da_solo": 1,
@@ -177,24 +163,29 @@
     "trovati": 3
    },
    "flow": {
-    "da_solo": 20,
-    "falsi": 1,
-    "trovati": 63
+    "da_solo": 46,
+    "falsi": 0,
+    "trovati": 116
    },
    "flow-js": {
-    "da_solo": 20,
-    "falsi": 1,
-    "trovati": 65
+    "da_solo": 48,
+    "falsi": 0,
+    "trovati": 106
    },
    "opengrep": {
-    "da_solo": 20,
-    "falsi": 1,
-    "trovati": 114
+    "da_solo": 9,
+    "falsi": 0,
+    "trovati": 134
+   },
+   "redos": {
+    "da_solo": 2,
+    "falsi": 0,
+    "trovati": 2
    },
    "web": {
-    "da_solo": 0,
+    "da_solo": 2,
     "falsi": 0,
-    "trovati": 9
+    "trovati": 12
    }
   },
   "versione": "1.2.1"

@@ -28,7 +28,7 @@ from tcv.prove.dominio import (
     testo_scritto,
     unione,
 )
-from tcv.tools.flow import Class, _dotted
+from tcv.tools.flow_base import Class, _dotted
 
 if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino

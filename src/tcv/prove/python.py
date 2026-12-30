@@ -35,16 +35,8 @@ from tcv.prove.dominio import (
     unione,
     unisci_stati,
 )
-from tcv.tools.flow import (
-    Analysis,
-    Class,
-    Function,
-    Module,
-    _decorated,
-    _dotted,
-    _importati,
-    _modulo,
-)
+from tcv.tools.flow import Analysis, _importati, _modulo
+from tcv.tools.flow_base import Class, Function, Module, _decorated, _dotted
 
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 
@@ -126,6 +118,8 @@ class ProvePython:
         self._valori: dict[tuple[str, str], Valore | None] = {}
         self._attributi: dict[tuple[str, str, bool], Valore] = {}
         self._percorse: dict[tuple[str, bool], bool] = {}
+        self._avviano: dict[str, bool] = {}   # le funzioni che creano il server, chiamate da chi avvia il programma
+        self._nati: dict[int, tuple[ast.Call, dict[str, Valore], Stato]] = {}   # `archivio = Archivio(cartella)`, li' dentro
         self._definite: dict[str, Stato] = {}
         self._in_corso: list[str] = []
         self._catena = 0  # quanti "chi chiama chi" si stanno seguendo
@@ -567,7 +561,7 @@ class ProvePython:
             self._parametri_di_rotta(c, fn, rotta, stato, proprio)
         else:
             valori, fatti = self._dai_chiamanti(c, fn)
-            stato.nomi.update({n: valori.get(n, IGNOTO) for n in fn.params if n != proprio})
+            stato.nomi.update({n: self._da_chi_avvia(c, fn, valori.get(n, IGNOTO)) for n in fn.params if n != proprio})
             stato.fatti.update(fatti)
         for x in (a.vararg, a.kwarg):
             if x is not None:
@@ -576,6 +570,27 @@ class ProvePython:
         for s in self._prima_della_rotta(c, fn, rotta):
             stato.fatti.update({k: (*stato.fatti.get(k, ()), *v) for k, v in s.items()})
         return stato
+
+    # Chi crea il server dentro una funzione (`def crea_app(cartella): app = Flask(...)`) lo fa quando il programma parte.
+    CREANO_IL_SERVER = re.compile(
+        r"flask\.(?:Flask|Blueprint)|fastapi\.(?:FastAPI|APIRouter)|starlette\.applications\.Starlette|aiohttp\.web\.Application|"
+        r"bottle\.Bottle|tornado\.web\.Application|sanic\.Sanic|quart\.Quart|(?:http\.server|socketserver)\.\w*Server")
+
+    def _da_chi_avvia(self, c: Cammino, fn: Function, v: Valore) -> Valore:
+        """Il parametro di una funzione che crea il server, se nessuno nel progetto la chiama: lo sceglie chi avvia il
+        programma, non chi manda la richiesta."""
+        return provato("programma") if v == IGNOTO and self._crea_il_server(c, fn) else v
+
+    def _crea_il_server(self, c: Cammino, fn: Function) -> bool:
+        if fn.qual not in self._avviano:
+            pezzi, trovata = list(ast.iter_child_nodes(fn.node)), False
+            while pezzi and not trovata:
+                n = pezzi.pop()
+                trovata = isinstance(n, ast.Call) and bool(self.CREANO_IL_SERVER.fullmatch(c.nome_pieno(n.func, Stato()) or ""))
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    pezzi += ast.iter_child_nodes(n)
+            self._avviano[fn.qual] = trovata and not self._cerca_citazioni(fn)
+        return self._avviano[fn.qual]
 
     def _e_dipendenza(self, fn: Function) -> bool:
         """Usata con Depends(...): i suoi parametri li riempie FastAPI dalla richiesta."""
@@ -775,9 +790,21 @@ class ProvePython:
         if moduli.famiglia(self, cls) is not None:
             return frozenset({Oggetto("modulo", (cls, id(e), False))})
         init = self.an.method(cls, "__init__")
+        if init is not None:
+            self._nato(c, init, e, stato)
         if init is not None and init.qual in c.cattura:
             c.cattura[init.qual].append((e, self._passati(c, init, e, stato), stato.copia()))
         return frozenset({Oggetto("istanza", cls)})
+
+    def _nato(self, c: Cammino, init: Function, e: ast.Call, stato: Stato) -> None:
+        """`archivio = Archivio(cartella)` nella funzione che crea il server, fuori da cicli e da altre funzioni: succede
+        una volta sola, prima di ogni richiesta, e le rotte scritte piu' sotto usano quell'oggetto."""
+        fn = c.funzione
+        if fn is None or fn.outer is not None or fn.qual not in self._in_corso or not self._crea_il_server(c, fn):
+            return
+        if any(e is x for n in ast.walk(fn.node) if isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.comprehension)) for x in ast.walk(n)):
+            return
+        self._nati[id(e)] = (e, self._passati(c, init, e, stato), stato.copia())
 
     def attributo_di(self, cls: str, nome: str) -> Valore:
         """`self.radice`: una costante della classe, o cio' che __init__ ci mette se nessun altro lo cambia."""
@@ -814,7 +841,21 @@ class ProvePython:
                     return IGNOTO
                 v = fine.visto(dentro.val(s.value, fine))
                 return IGNOTO if any(isinstance(a, Elenco) for a in v) and self.cambiamenti.campo(init.module, nome, s.value) else v
-        return IGNOTO
+        return self._scritto_piu_dentro(cls, init, nome)
+
+    def _scritto_piu_dentro(self, cls: str, init: Function, nome: str) -> Valore:
+        """`campi, self.formula = FORMULE[nome]`, anche dentro un try o un if di `__init__`."""
+        suo = self.an.classes[cls].node
+        if suo is None or self.legami_di(suo).get(nome):   # la classe ha gia' un valore: resta quello, su qualche strada
+            return IGNOTO
+        dentro = self.PERCORSO(self, init.module, init, registra=False, livello=1)
+        dentro.osserva = (init.params[0], nome)
+        valori, fatti = self._dai_chiamanti(dentro, init)
+        stato = Stato({n: valori.get(n, IGNOTO) for n in init.params}, dict(fatti))
+        stato.nomi[init.params[0]] = frozenset({Oggetto("istanza", cls)})
+        dentro.blocco(init.node.body, stato)
+        v = unione(dentro.osservati) if dentro.osservati else IGNOTO
+        return v if all(isinstance(a, tuple) for a in v) else IGNOTO
 
     def campo_comune(self, c: Cammino, oggetto: str, nome: str) -> Valore:
         """`g.anno` di Flask: cio' che ci mettono tutti quelli che ci scrivono (un decoratore, before_request)."""
@@ -854,7 +895,7 @@ class ProvePython:
 
     def _volte_scritto(self, mod: Module, nome: str) -> int:
         """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome."""
-        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
+        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))|\bsetattr\([^\n]*[\"']{re.escape(nome)}[\"']")
         return sum(len(scrive.findall(r)) for r in self._righe_con(mod, nome))
 
     def _sorgente_di(self, c: Class) -> list[str]:
@@ -871,16 +912,25 @@ class ProvePython:
         chiamate = self._citazioni(fn)
         if not chiamate or len(chiamate) > MAX_CHIAMANTI:
             return {}, {}
-        radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
-        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
-        for radice, mod in radici.values():
-            if radice is not None and (radice.qual in self._in_corso or radice.qual in self._ripetute):
-                return {}, {}
-            prese += self._chiamate_da(radice, mod).get(fn.qual, [])
-        if not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
+        prese = self._prese(fn, chiamate)
+        if prese is None or not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
             return {}, {}  # qualche chiamata non e' stata raggiunta
         insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, self.fatti_di(s)) for _, legati, s in prese])
         return (insieme.nomi, {k: v for k, v in insieme.fatti.items() if _della_richiesta(k)}) if insieme else ({}, {})
+
+    def _prese(self, fn: Function, chiamate: list[tuple[Module, ast.Call]]) -> list[tuple[ast.Call, dict[str, Valore], Stato]] | None:
+        """Ogni chiamata coi valori che passa; None se per saperlo si dovrebbe ripercorrere una funzione gia' in corso."""
+        radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
+        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
+        for radice, mod in radici.values():
+            in_corso = radice is not None and radice.qual in self._in_corso
+            if in_corso and all(id(e) in self._nati for m, e in chiamate if m is mod):
+                prese += [self._nati[id(e)] for m, e in chiamate if m is mod]   # l'oggetto e' nato poco sopra
+            elif in_corso or (radice is not None and radice.qual in self._ripetute):
+                return None
+            else:
+                prese += self._chiamate_da(radice, mod).get(fn.qual, [])
+        return prese
 
     def _chiamate_da(self, radice: Function | None, mod: Module) -> dict[str, list]:
         """Tutte le chiamate a funzioni del progetto fatte percorrendo quella funzione (o il modulo), con i valori."""

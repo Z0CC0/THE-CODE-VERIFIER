@@ -50,8 +50,9 @@ subprocess.run(["convert", nome, "anteprima.png"])
 [external-to-code]
 titolo = "Dati esterni eseguiti come codice Python"
 significa = """
-Un valore che arriva da fuori finisce in eval, exec o in un modello Jinja costruito dal testo (Template,
-render_template_string, from_string): viene eseguito come codice.
+Un valore che arriva da fuori finisce in eval o exec, oppure nel testo di query() o eval() di una tabella di pandas:
+viene eseguito come codice. Togliere __builtins__ non basta: da un numero qualsiasi si risale alle classi di Python e
+da li' al resto.
 """
 perche = """
 Chi sceglie il valore scrive codice Python che il programma esegue: puo' leggere file, rubare chiavi, cancellare
@@ -59,13 +60,14 @@ dati, avviare altri programmi. E' il problema piu' grave che un programma possa 
 """
 correggi = """
 Non eseguire mai testo che arriva da fuori. Per leggere numeri, testi o liste usare ast.literal_eval o json.loads;
-per le formule, una piccola funzione che riconosce solo le operazioni permesse; per i modelli Jinja, un file
-fisso a cui si passano i dati come variabili.
+per le formule, una piccola funzione che legge il testo con ast e riconosce solo le operazioni permesse. Con pandas
+scrivere la domanda nel codice e passare solo il valore: tabella[tabella["nome"] == valore].
 """
 titolo_en = "External data run as Python code"
 significa_en = """
-A value that comes from outside ends up in eval, exec or in a Jinja template built from the text (Template,
-render_template_string, from_string): it is run as code.
+A value that comes from outside ends up in eval or exec, or in the text of query() or eval() of a pandas table: it is
+run as code. Removing __builtins__ is not enough: from any number one can climb up to Python's classes and from there
+to the rest.
 """
 perche_en = """
 Whoever chooses the value writes Python code that the program runs: they can read files, steal keys, delete data,
@@ -73,8 +75,8 @@ start other programs. It is the most serious problem a program can have (code in
 """
 correggi_en = """
 Never run text that comes from outside. To read numbers, strings or lists use ast.literal_eval or json.loads; for
-formulas, a small function that recognises only the allowed operations; for Jinja templates, a fixed file to which
-the data is passed as variables.
+formulas, a small function that reads the text with ast and recognises only the allowed operations. With pandas, write
+the question in the code and pass only the value: table[table["name"] == value].
 """
 linguaggio = "python"
 sbagliato = '''
@@ -357,4 +359,91 @@ from markupsafe import escape
 @app.get("/ciao")
 def ciao():
     return f"<h1>Ciao {escape(request.args.get('nome', ''))}</h1>"
+'''
+
+[external-to-template]
+titolo = "Dati esterni usati come testo di un modello"
+significa = """
+Un valore che arriva da fuori diventa il testo di un modello (Template, render_template_string, from_string di Jinja,
+Mako, Tornado, Django, Bottle): il server legge le parti fra {{ }} e {% %} e le esegue. Un modello scritto nel codice a
+cui si passano i dati come variabili non viene segnalato, e nemmeno SandboxedEnvironment.
+"""
+perche = """
+Dentro {{ }} si scrive un'espressione che gira sul server: da un oggetto qualsiasi si arriva alla configurazione, alle
+chiavi segrete e, con Jinja e Mako, ai comandi del computer (template injection). Basta che il dato sia un pezzo del
+testo, per esempio f"Ciao {nome}": chi scrive il nome scrive anche il modello.
+"""
+correggi = """
+Scrivere il modello nel codice o in un file, e passare i dati come variabili: render_template_string("Ciao {{ nome }}",
+nome=nome). Se gli utenti devono scrivere i loro modelli, usare string.Template (sostituisce solo i nomi) oppure
+SandboxedEnvironment di Jinja con le sole variabili che servono.
+"""
+titolo_en = "External data used as the text of a template"
+significa_en = """
+A value that comes from outside becomes the text of a template (Template, render_template_string, from_string in Jinja,
+Mako, Tornado, Django, Bottle): the server reads the parts between {{ }} and {% %} and runs them. A template written in
+the code that receives the data as variables is not reported, and neither is SandboxedEnvironment.
+"""
+perche_en = """
+What is written inside {{ }} is an expression that runs on the server: from any object one can reach the configuration,
+the secret keys and, with Jinja and Mako, the commands of the computer (template injection). It is enough for the data
+to be a piece of the text, for example f"Hello {name}": whoever writes the name also writes the template.
+"""
+correggi_en = """
+Write the template in the code or in a file, and pass the data as variables: render_template_string("Hello {{ name }}",
+name=name). If users have to write their own templates, use string.Template (it only replaces names) or Jinja's
+SandboxedEnvironment with only the variables that are needed.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/ciao")
+def ciao():
+    nome = request.args.get("nome", "")
+    return render_template_string(f"<p>Ciao {nome}</p>")
+'''
+corretto = '''
+@app.get("/ciao")
+def ciao():
+    nome = request.args.get("nome", "")
+    return render_template_string("<p>Ciao {{ nome }}</p>", nome=nome)
+'''
+
+[external-to-regex]
+titolo = "Dati esterni usati come espressione regolare"
+significa = """
+Un valore che arriva da una richiesta web diventa il modello di re.compile, re.search, re.sub e simili. Un testo passato
+prima da re.escape non viene segnalato.
+"""
+perche = """
+Il motore delle espressioni regolari di Python prova tutte le strade possibili: con un modello di pochi caratteri, come
+(a+)+$, e un testo adatto la ricerca dura anni e il programma resta fermo per tutti (ReDoS). Limitare la lunghezza o
+controllare che il modello sia scritto bene non serve: quello che blocca e' corto e scritto bene.
+"""
+correggi = """
+Se serve cercare il testo cosi' com'e', usare re.escape(testo) oppure l'operatore in. Se gli utenti devono scrivere
+espressioni vere, usare un motore a tempo lineare (google-re2) o un limite di tempo (il parametro timeout del modulo
+regex).
+"""
+titolo_en = "External data used as a regular expression"
+significa_en = """
+A value that comes from a web request becomes the pattern of re.compile, re.search, re.sub and the like. A text that
+goes through re.escape first is not reported.
+"""
+perche_en = """
+Python's regular expression engine tries every possible path: with a pattern of a few characters, such as (a+)+$, and a
+suitable text the search takes years and the program is stuck for everyone (ReDoS). Limiting the length or checking
+that the pattern is well written does not help: the one that blocks is short and well written.
+"""
+correggi_en = """
+To look for the text as it is, use re.escape(text) or the in operator. If users have to write real expressions, use a
+linear-time engine (google-re2) or a time limit (the timeout parameter of the regex module).
+"""
+linguaggio = "python"
+sbagliato = '''
+cerca = request.args.get("cerca", "")
+trovati = [r for r in righe if re.search(cerca, r)]
+'''
+corretto = '''
+cerca = request.args.get("cerca", "")
+trovati = [r for r in righe if re.search(re.escape(cerca), r)]
 '''

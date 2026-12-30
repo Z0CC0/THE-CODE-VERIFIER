@@ -24,7 +24,53 @@ const db = new Pool();
 const BASE = path.resolve('dati');
 """
 
+# Una classe che tiene la cartella e controlla i percorsi, usata da chi crea il server dentro una funzione.
+ARCHIVIO = """
+        class Archivio {
+          constructor(cartella) { this.base = path.resolve(cartella); }
+          trova(nome) {
+            const p = path.resolve(this.base, nome);
+            const r = path.relative(this.base, p);
+            return r.startsWith('..') || path.isAbsolute(r) ? null : p;
+          }
+        }
+        """
+
 NON_BASTA = {
+    "archivio con una cartella della richiesta": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          srv.get('/x', (req, res) => {
+            const p = new Archivio(req.query.d).trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
+    "un archivio solo e' della richiesta": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          const archivio = new Archivio(cartella);
+          srv.get('/y', (req, res) => res.json(new Archivio(req.query.d)));
+          srv.get('/x', (req, res) => {
+            const p = archivio.trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
+    "archivi creati in un ciclo": ("path", ARCHIVIO + """
+        module.exports = function creaServer(cartelle) {
+          const srv = express();
+          for (const c of cartelle) {
+            const archivio = new Archivio(c);
+            srv.get('/x', (req, res) => fs.createReadStream(path.join(archivio.base, req.query.n)).pipe(res));  // QUI
+          }
+          return srv;
+        };
+        """),
     "relativo a meta' con riserva": ("path", """
         const fs = require('fs');
         const path = require('path');
@@ -2002,6 +2048,18 @@ ALTRI_FILE_NON_BASTA = {
 }
 
 BASTA = {
+    "archivio nato con il server": ("path", "resti dentro la cartella", ARCHIVIO + """
+        module.exports = function creaServer(cartella) {
+          const srv = express();
+          const archivio = new Archivio(cartella);
+          srv.get('/x', (req, res) => {
+            const p = archivio.trova(req.query.n);
+            if (p === null) return res.sendStatus(404);
+            fs.createReadStream(p).pipe(res);  // QUI
+          });
+          return srv;
+        };
+        """),
     "relativo con riserva": ("path", "controllato", """
         const fs = require('fs');
         const path = require('path');
@@ -3047,6 +3105,26 @@ BASTA = {
 }
 
 ALTRI_FILE_BASTA = {
+    "un altro programma accanto non conta": ("html", "", {
+        "app.js": """
+        const LIBRI = [{ id: 1, titolo: 'Pane' }, { id: 2, titolo: 'Meteo' }];
+        const testo = (v) => String(v).replace(/[&<>"']/g, '');
+        const voce = (b) => `<li><a href="/libri/${b.id}">${testo(b.titolo)}</a></li>`;
+        app.get('/x', (req, res) => {
+          const q = String(req.query.q ?? '');
+          const scelti = LIBRI.filter((b) => b.titolo.includes(q));
+          res.send(`<h1>${testo(q)}</h1><ul>${scelti.map(voce).join('')}</ul>`); // QUI
+        });
+        """,
+        "altro.js": """
+        const visti = [];
+        for (const coda of [a, b]) {
+          coda.on('uno', (x) => visti.push(x));
+          coda.on('due', (x) => visti.push(x));
+          coda.on('tre', (x) => visti.push(x));
+          coda.on('quattro', (x) => visti.push(x));
+        }
+        """}),
     "Express 4 tiene cio' che si scrive": ("sql", "", {
         "app.js": """
             app.get('/x', async (req, res) => {
@@ -3172,3 +3250,96 @@ ALTRI_FILE_NON_BASTA |= {f"elenco cambiato altrove: {n}": ("sql", {"app.js": a, 
                          for n, (a, c, x) in JS_CAMBIANO_ALTROVE.items()}
 ALTRI_FILE_BASTA |= {f"elenco letto altrove: {n}": ("sql", "elenco fisso", {"app.js": a, "config.js": c, "altro.js": x})
                      for n, (a, c, x) in JS_LEGGONO_ALTROVE.items()}
+
+# ------------------------------------------------------------------ espressioni regolari con un dato protetto
+PROTEGGE = r"const SPECIALI = /[.*+?^${}()|[\]\\]/g;" + "\n" + r"const letterale = (t) => t.replace(SPECIALI, '\\$&');" + "\n"
+
+
+def _cerca(modello, premessa=PROTEGGE):
+    return ("regex", premessa + f"""app.get('/cerca', (req, res) => {{
+  const q = String(req.query.q || '');
+  const filtro = new RegExp({modello}, 'i'); // QUI
+  res.json(['uno', 'due'].filter((v) => filtro.test(v)));
+}});
+""")
+
+
+def _basta(motivo, caso):
+    return (caso[0], motivo, caso[1])
+
+
+NON_BASTA |= {
+    "regex: il dato com'e'": _cerca("q"),
+    "regex: protetto solo un pezzo": _cerca("letterale(q) + '|' + q"),
+    "regex: un gruppo ripetuto attorno al dato": _cerca("`^(${letterale(q)})+$`"),
+    "regex: scritta tutta nel codice": _cerca("'(a+)+$'"),
+    "regex: solo il primo segno": _cerca("letterale(q)", PROTEGGE.replace("/g;", "/;")),
+    "regex: manca la barra": _cerca("letterale(q)", PROTEGGE.replace(r"\\]/g", "]/g")),
+    "regex: mancano le graffe": _cerca("letterale(q)", PROTEGGE.replace("{}", "")),
+    "regex: la classe al contrario": _cerca("letterale(q)", PROTEGGE.replace("/[.", "/[^.")),
+    "regex: segni tolti e poi rimessi": _cerca("decodeURIComponent(letterale(q))"),
+}
+BASTA |= {
+    "regex: segni protetti a mano": _basta("espressioni regolari", _cerca("letterale(q)")),
+    "regex: dentro un modello": _basta("espressioni regolari", _cerca("`^${letterale(q.trim().slice(0, 60))}`")),
+    "regex: segni protetti da una libreria": _basta("escape-string-regexp", _cerca("letterale(q)", "const letterale = require('escape-string-regexp');\n")),
+    "regex: solo lettere": _basta("controllato", _cerca("`^${/^[a-z]+$/.test(q) ? q : 'a'}`")),
+}
+
+
+# ------------------------------------------------------------------ sendFile con le opzioni in una variabile
+def _manda(opzioni, chiama="res.sendFile(file, opzioni, (e) => { if (e) next(e); });"):
+    return ("path", f"""
+app.get('/scarica', (req, res, next) => {{
+  const {{ file }} = req.query;
+  {opzioni}
+  {chiama} // QUI
+}});
+""")
+
+
+NON_BASTA |= {
+    "sendFile: opzioni senza root": _manda("const opzioni = { dotfiles: 'deny' };"),
+    "sendFile: root scelta da fuori": _manda("const opzioni = { root: req.query.dove };"),
+    "sendFile: root cambiata dopo": _manda("const opzioni = { root: BASE };\n  opzioni.root = req.query.dove;"),
+    "sendFile: opzioni di qualcun altro": _manda("const opzioni = req.app.locals.opzioni;"),
+    "sendFile: root solo su una strada": _manda("let opzioni = { root: BASE };\n  if (req.query.tutto) opzioni = {};"),
+    "sendFile: un altro file": _manda("const opzioni = { root: BASE };", "res.sendFile(path.join(BASE, file), (e) => { if (e) next(opzioni); });"),
+}
+BASTA |= {
+    "sendFile: root in una variabile": _basta("root", _manda("const opzioni = { root: BASE, dotfiles: 'deny' };")),
+    "sendFile: root scritta nel codice": _basta("root", _manda("const opzioni = { root: '/srv/manuali' };", "res.sendFile(file, opzioni);")),
+}
+
+
+# ------------------------------------------------------------------ calcoli e percorsi di un indirizzo controllato
+def _conto(controllo, corpo):
+    return ("code", f"""
+app.get('/conto', (req, res) => {{
+  const f = String(req.query.f || '');
+  if ({controllo}) return res.sendStatus(400);
+  res.json(new Function({corpo})()); // QUI
+}});
+""")
+
+
+def _anteprima(controllo, indirizzo):
+    return ("url", f"""
+app.get('/anteprima', async (req, res) => {{
+  const u = new URL(String(req.query.u));
+  if ({controllo}) return res.sendStatus(400);
+  res.send(await (await fetch({indirizzo})).text()); // QUI
+}});
+""")
+
+
+NON_BASTA |= {
+    "calcolo: con le lettere": _conto(r"!/^[\w+\-*/(). ]+$/.test(f)", "'\"use strict\"; return (' + f + ')'"),
+    "calcolo: dentro un testo": _conto(r"!/^[\d+\-*/(). ]+$/.test(f)", "'\"use strict\"; return alert(' + f + ')'"),
+    "percorso: di un sito non controllato": _anteprima("u.protocol !== 'https:'", "`https://api.example.com${u.pathname}`"),
+    "percorso: la query al suo posto": _anteprima("u.hostname !== 'api.example.com'", "`https://api.example.com${u.searchParams.get('p')}`"),
+}
+BASTA |= {
+    "calcolo: con use strict": _basta("espressione regolare", _conto(r"!/^[\d+\-*/(). ]+$/.test(f)", "'\"use strict\"; return (' + f + ')'")),
+    "percorso: del sito controllato": _basta("sito", _anteprima("u.hostname !== 'api.example.com'", "`https://api.example.com${u.pathname}`")),
+}

@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tcv.lingua import N_, inglese, tr
+from tcv.models import nomi_regola
 
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -424,7 +425,7 @@ class Suppression:
     def matches(self, rule_id: str, path: str | None, tool: str | None = None) -> bool:
         if self.tool and tool and self.tool.lower() != tool.lower():
             return False
-        if not (rule_id == self.rule or rule_id.endswith("." + self.rule)):
+        if not any(nome == self.rule or nome.endswith("." + self.rule) for nome in nomi_regola(tool, rule_id)):
             return False
         if self.path is None:
             return True

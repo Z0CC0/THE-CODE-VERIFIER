@@ -4,7 +4,7 @@ It follows data that comes from outside (web requests, chat messages, network
 responses, user input) until it reaches an operation that can be abused: shell
 commands, eval, pickle, SQL text, file paths, addresses to contact, HTML pages
 (HTMLResponse, Response/HttpResponse, Markup, mark_safe, a Flask route that
-returns an HTML string).
+returns an HTML string), templates and regular expressions made with the data.
 
 How it works. Every function is walked statement by statement keeping, for each
 variable, the origins of its value. A function also gets a summary: which
@@ -20,47 +20,125 @@ from their arguments.
 from __future__ import annotations
 
 import ast
+import io
 import re
 import string
 import sys
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from argparse import ArgumentParser
+from concurrent.futures import Executor, Future
+from configparser import ConfigParser
+from dataclasses import replace
+from datetime import datetime
+from email.message import Message
+from http.client import HTTPResponse
+from importlib.machinery import FileFinder, SourceFileLoader
+from logging import Handler, Logger
 from pathlib import Path, PurePosixPath
-from typing import TypeVar
+from queue import Queue
+from socket import socket
+from sqlite3 import Connection, Cursor
+from subprocess import Popen
+from tarfile import TarFile
+from threading import Thread
+from zipfile import ZipFile
 
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.letture import albero_python, leggi_testo
-from tcv.models import Category, Finding, Severity
-from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, Testo, tr
+from tcv.models import Category, Finding, Severity
+from tcv.tools import flow_operazioni as op
+from tcv.tools.base import Tool
+from tcv.tools.flow_base import (
+    ALL,
+    ALTRI,
+    SQL_TEXT,
+    TAG,
+    Class,
+    Env,
+    Function,
+    Module,
+    Origin,
+    Param,
+    Parte,
+    Source,
+    Step,
+    Summary,
+    Value,
+    _bound,
+    _call_name,
+    _cut,
+    _decorated,
+    _dotted,
+    _field,
+    _is_none_type,
+    _key,
+    _left_by_sub,
+    _merge_env,
+    _piano,
+    _riga_di_comando,
+    _safe_with,
+    _shape,
+    _testo_html,
+    _unquoted,
+    anchored_chars,
+    join,
+    nodi,
+)
+from tcv.tools.flow_controlli import NIENTE, Controlli, luogo
+from tcv.tools.flow_deboli import (
+    CON_BARRA,
+    IN_JSON,
+    PROTOCOLLO,
+    PUBBLICO,
+    QUOTATO,
+    SOLO_TESTO,
+    comuni,
+    debole,
+    decodificato,
+    note,
+    protezione,
+    racconto,
+    risolto,
+    unite,
+)
+from tcv.tools.flow_testi import sostituito
 
 MAX_ROUNDS = 12
-MAX_TRACE = 12
-KINDS = ("shell", "code", "deserialization", "sql", "path", "url", "redirect", "html")
-ALL = frozenset(KINDS)
-# Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
-# legge come un altro sito). Ognuna da sola non basta; insieme valgono come controllo del redirect.
-REDIRECT_PARTI = frozenset({"redirect-da-radice", "redirect-non-doppia"})
+# Nomi di metodi che hanno anche gli oggetti di Python e delle librerie: da soli non dicono di che classe si parla
+NOMI_COMUNI = {n for tipo in (
+    dict, list, str, set, bytes, tuple, int, io.StringIO, io.BufferedReader, Path, FileFinder, SourceFileLoader, Logger, Handler,
+    Thread, Popen, ArgumentParser, ConfigParser, ZipFile, TarFile, Connection, Cursor, datetime, re.Pattern, re.Match, Queue,
+    HTTPResponse, Message, Executor, Future, socket) for n in dir(tipo)} | {
+    "execute", "executemany", "fetch", "fetchone", "fetchall", "commit", "rollback", "cursor", "connect", "send", "receive", "run",
+    "start", "stop", "call", "post", "put", "patch", "delete", "head", "options", "request", "save", "load", "dump", "loads",
+    "dumps", "search", "match", "compile", "render", "parse", "query", "filter", "all", "first", "create", "submit", "log", "info",
+    "debug", "warning", "error", "exception", "emit", "publish", "notify", "handle", "process", "add_argument", "result", "wait",
+    "set", "reset", "check", "validate", "build", "apply", "register", "invoke", "print", "show", "open_file", "download", "upload",
+    "find_loader", "find_module", "load_module"}   # gli ultimi: nelle versioni di Python prima della 3.12
+# Chi collega un indirizzo a una funzione senza un decoratore: aiohttp, Flask, Starlette, Django
+REGISTRANO = {"add_get", "add_post", "add_put", "add_patch", "add_delete", "add_route", "add_url_rule", "add_api_route",
+              "add_api_websocket_route", "Route", "Rule", "path", "re_path", "get", "post", "put", "patch", "delete"}
 
-
-def _completa(clean: frozenset) -> frozenset:
-    return clean | {"redirect"} if REDIRECT_PARTI <= clean else clean
 
 # Who controls the data: "web" anyone (requests, chat messages), "net" the
 # server that was contacted, "local" whoever starts the program.
 SEVERITY = {
     "shell": {"web": Severity.CRITICAL, "net": Severity.HIGH, "local": Severity.MEDIUM},
     "code": {"web": Severity.CRITICAL, "net": Severity.HIGH, "local": Severity.MEDIUM},
+    "template": {"web": Severity.CRITICAL, "net": Severity.HIGH, "local": Severity.MEDIUM},
     "deserialization": {"web": Severity.CRITICAL, "net": Severity.HIGH, "local": Severity.MEDIUM},
     "sql": {"web": Severity.HIGH, "net": Severity.HIGH, "local": Severity.MEDIUM},
     "path": {"web": Severity.HIGH, "net": Severity.MEDIUM},  # local: opening the file you ask for is normal
     "url": {"web": Severity.MEDIUM},
     "redirect": {"web": Severity.MEDIUM},
     "html": {"web": Severity.MEDIUM},
+    "regex": {"web": Severity.MEDIUM},
 }
+NON_DA_QUI = frozenset(k for k, v in SEVERITY.items() if "local" not in v)   # cio' che chi avvia il programma puo' gia' fare
 CWE = {"shell": "CWE-78", "code": "CWE-94", "deserialization": "CWE-502", "sql": "CWE-89",
-       "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601", "html": "CWE-79"}
+       "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601", "html": "CWE-79", "template": "CWE-1336",
+       "regex": "CWE-1333"}
 MESSAGE = {
     "shell": M_("arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare una lista di "
                 "argomenti senza shell=True, oppure shlex.quote"),
@@ -76,6 +154,12 @@ MESSAGE = {
     "html": M_("finiscono in una pagina HTML senza escape (XSS): chi li controlla ci mette uno script che gira nel "
                "browser di chi apre la pagina, con i suoi cookie. Usare un template con l'escape automatico, oppure "
                "html.escape o markupsafe.escape sul valore"),
+    "template": M_("diventano il testo di un modello (template), che il server esegue: chi li controlla puo' leggere i "
+                   "segreti del programma ed eseguire comandi. Il modello si scrive nel codice o in un file, e i dati si "
+                   "passano come variabili"),
+    "regex": M_("diventano un'espressione regolare: con pochi caratteri, come (a+)+$, la ricerca non finisce piu' e il "
+                "programma si blocca. Cercare il testo cosi' com'e' con re.escape, o usare un motore a tempo lineare "
+                "come re2"),
 }
 
 HTTP = r"(?:requests|httpx)(?:\.(?:Session|session|Client))?\.(?:get|post|put|patch|delete|head|options|request)"
@@ -83,7 +167,8 @@ NET_CALLS = re.compile(rf"{HTTP}|urllib\.request\.(?:urlopen|urlretrieve)|websoc
 LOCAL_CALLS = {"input", "os.getenv", "os.environ.get", "sys.stdin.read", "sys.stdin.readline"}
 LOCAL_VALUES = {"sys.argv", "os.environ", "sys.stdin"}
 REQUEST_ATTRS = {"args", "form", "json", "values", "cookies", "headers", "data", "files", "GET", "POST", "COOKIES",
-                 "body", "query_params", "path_params", "get_json", "get_data", "stream", "url", "query_string"}
+                 "body", "query_params", "path_params", "get_json", "get_data", "stream", "url", "query_string",
+                 *op.ATTRIBUTI_RICHIESTA}
 CHAT = re.compile(r"(?:^|\.)(?:(?:message|effective_message|msg|channel_post)\.(?:text|caption|content)"
                   r"|callback_query\.data|(?:context|ctx)\.args)$")
 ROUTES = {"route", "get", "post", "put", "patch", "delete", "websocket", "api_route"}
@@ -91,7 +176,7 @@ ROUTES = {"route", "get", "post", "put", "patch", "delete", "websocket", "api_ro
 SHELL_ALWAYS = {"os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput",
                 "asyncio.create_subprocess_shell", "commands.getoutput"}
 SHELL_MAYBE = {f"subprocess.{f}" for f in ("run", "call", "check_call", "check_output", "Popen")}
-CODE = {"eval", "exec", "builtins.eval", "builtins.exec", "flask.render_template_string", "jinja2.Template"}
+CODE = {"eval", "exec", "builtins.eval", "builtins.exec"}
 DESERIALIZE = {"pickle.load", "pickle.loads", "marshal.load", "marshal.loads", "dill.load", "dill.loads",
                "cloudpickle.loads", "joblib.load", "pandas.read_pickle", "yaml.unsafe_load", "yaml.full_load",
                "jsonpickle.decode"}
@@ -111,9 +196,7 @@ HTML_ALWAYS = {"fastapi.responses.HTMLResponse", "starlette.responses.HTMLRespon
 HTML_DEFAULT = {"flask.make_response", "flask.Response", "flask.wrappers.Response", "werkzeug.wrappers.Response",
                 "werkzeug.Response", "django.http.HttpResponse", "django.http.response.HttpResponse",
                 "starlette.responses.Response", "fastapi.Response", "fastapi.responses.Response", "quart.make_response"}
-SQL_TEXT = re.compile(r"\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|drop\s+table|create\s+table"
-                      r"|alter\s+table|where\s.+=|pragma)\b", re.I | re.S)
-SQL_NAMES = re.compile(r"(?:^|_)(?:cur|cursor|conn|connection|con|db|database|session|engine|sqlite)$", re.I)
+SQL_NAMES = re.compile(r"(?:^|_)(?:cur|cursor|conn|connection|con|db|database|session|engine|sqlite)$", re.IGNORECASE)
 
 # Results that no longer carry the original text.
 CLEAN_CALLS = {
@@ -127,24 +210,23 @@ CLEAN_METHODS = {
     "isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "startswith", "endswith", "count", "find", "index",
     "rfind", "hexdigest", "digest", "exists", "is_file", "is_dir", "is_relative_to", "strftime", "isoformat",
     "timestamp", "bit_length", "fetchone", "fetchall", *SQL_METHODS,
+    "read_text", "read_bytes",      # Path(x).read_text(): il contenuto del file, non x (come open)
 }
 CLEAN_ATTRS = {"status_code", "ok", "elapsed", "returncode", "size", "shape"}
 PARTIAL_CALLS = {"shlex.quote": {"shell"}, "pipes.quote": {"shell"}, "shlex.join": {"shell"},
                  "os.path.basename": {"path"}, "werkzeug.utils.secure_filename": {"path"},
-                 "urllib.parse.quote": {"path", "url", "shell", "html"}, "json.dumps": {"code"}, "repr": {"code"},
+                 "urllib.parse.quote": {"url", "shell", "html"}, "urllib.parse.quote_plus": {"url", "shell", "html", "path"},
+                 "urllib.parse.urlencode": {"url", "shell", "html", "path"},
+                 "json.dumps": {"code", IN_JSON}, "repr": {"code"}, "re.escape": {"regex"},
+                 **{f"{m}.sql.{f}": {"sql"} for m in ("psycopg", "psycopg2") for f in ("Identifier", "Literal", "Placeholder")},
                  "flask.url_for": {"redirect"}, "django.urls.reverse": {"redirect"},
                  "django.shortcuts.resolve_url": {"redirect"},
-                 **{f: {"html"} for f in ("html.escape", "markupsafe.escape", "flask.escape", "jinja2.escape",
-                                         "django.utils.html.escape", "django.utils.html.conditional_escape",
-                                         "bleach.clean", "nh3.clean", "xml.sax.saxutils.escape", "cgi.escape",
-                                         "werkzeug.utils.escape", "markupsafe.Markup.escape")}}
-# Functions whose name says they check an address before a redirect (is_safe_url, url_has_allowed_host_and_scheme).
-VALIDATOR_NAME = re.compile(r"(?i)safe|allowed|trusted|valid_(?:url|redirect|next)|whitelist|ammess|consentit")
-VALIDATORS = {"isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "isdecimal", "fullmatch", "is_relative_to"}
-# Symbols that, next to letters and digits, still leave a text harmless ("path" is in _safe_with).
-EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "url": set("_-"), "deserialization": set(),
-               "redirect": set("_-"), "html": set("@+=:,./-_ !?#%()[]{}*$~^|")}
-ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])\+?")
+                 **{f: {"html", SOLO_TESTO} for f in (
+                     "html.escape", "markupsafe.escape", "flask.escape", "jinja2.escape", "django.utils.html.escape",
+                     "django.utils.html.conditional_escape", "bleach.clean", "nh3.clean", "xml.sax.saxutils.escape",
+                     "cgi.escape", "werkzeug.utils.escape", "markupsafe.Markup.escape", "tornado.escape.xhtml_escape",
+                     "bottle.html_escape")}}
+SHELL_PROTETTI = {"shlex.quote", "pipes.quote"}
 MUTATORS = {"append", "add", "insert", "extend", "update", "setdefault", "put", "put_nowait", "appendleft"}
 SCALARS = {"int", "float", "bool", "Decimal", "datetime", "date", "UUID"}
 
@@ -179,132 +261,6 @@ VALIDATE_METHODS = {"model_validate", "model_validate_json", "model_validate_str
 FASTAPI_PARAMS = {"Query", "Path", "Body", "Header", "Cookie", "Form", "File"}
 
 
-@dataclass(frozen=True)
-class Source:
-    who: str
-    what: str
-    path: str
-    line: int
-
-
-@dataclass(frozen=True)
-class Param:
-    name: str
-
-
-Step = tuple[str, int, str]
-Origin = Source | Param
-
-
-@dataclass
-class Value:
-    """Origins of a value: origin -> (operations it is safe for, steps so far)."""
-    labels: dict[Origin, tuple[frozenset, tuple[Step, ...]]] = field(default_factory=dict)
-    cls: str | None = None      # project class the value is an instance of
-    sql: bool = False           # a piece of it is written like SQL
-    items: tuple[Value, ...] | None = None  # elements of a tuple, one by one
-    keys: Value | None = None   # keys of a dict (iterating it gives these, not the values)
-    fields: dict[str, Value] | None = None  # values of a dict under text keys written in the code
-
-    def cleaned(self, kinds: Iterable[str]) -> Value:
-        kinds = frozenset(kinds)
-        return self.map(lambda o, c, t: (o, _completa(c | kinds), t))
-
-    def map(self, change) -> Value:
-        """Apply `change(origin, clean, trace)` to every origin; None drops it."""
-        labels = dict((r[0], (r[1], r[2])) for r in (change(o, c, t) for o, (c, t) in self.labels.items()) if r)
-        return Value(labels, self.cls, self.sql, tuple(v.map(change) for v in self.items) if self.items else None,
-                     self.keys.map(change) if self.keys else None,
-                     {k: v.map(change) for k, v in self.fields.items()} if self.fields is not None else None)
-
-    def plain(self) -> Value:
-        """The value once it is mixed into something else."""
-        extra = self.keys.labels if self.keys else {}
-        return Value({**extra, **self.labels}, None, self.sql)
-
-    def iterated(self) -> Value:
-        return self.keys or (join(self.items) if self.items else replace(self, cls=None))
-
-
-def join(values: Iterable[Value]) -> Value:
-    values = list(values)
-    out = Value()
-    for v in values:
-        for origin, (clean, trace) in v.labels.items():
-            old = out.labels.get(origin)
-            out.labels[origin] = (clean, trace) if old is None else (clean & old[0], old[1])
-        out.cls = out.cls or v.cls
-        out.sql = out.sql or v.sql
-    known = [v for v in values if v.labels or v.items or v.keys or v.fields is not None]
-    out.items, out.keys = _join_shapes(known)
-    out.fields = _join_fields(known)
-    return out
-
-
-def _join_fields(known: list[Value]) -> dict[str, Value] | None:
-    """Values under the keys of dicts written in the code; a key missing on one side: what that side may hold."""
-    if all(v.fields is None for v in known):
-        return None
-    names = {k for v in known for k in (v.fields or {})}
-    return {k: join([_field(v, k) for v in known]) for k in names}
-
-
-def _join_shapes(known: list[Value]) -> tuple[tuple[Value, ...] | None, Value | None]:
-    """Element-by-element tuples and dict keys survive a join only if every value has them."""
-    if not known:
-        return None, None
-    items = None
-    if all(v.items and len(v.items) == len(known[0].items or ()) for v in known):
-        items = tuple(join(x) for x in zip(*(v.items or () for v in known), strict=True))
-    keys = join(v.keys for v in known if v.keys) if all(v.keys for v in known) else None
-    return items, keys
-
-
-@dataclass
-class Summary:
-    returns: Value = field(default_factory=Value)
-    # (parameter, kind, path, line) -> steps from the parameter to the operation
-    sinks: dict[tuple[str, str, str, int], tuple[Step, ...]] = field(default_factory=dict)
-    # (parameter, class, attribute) -> operations it is safe for
-    stores: dict[tuple[str, str, str], frozenset] = field(default_factory=dict)
-
-    def key(self):
-        return _shape(self.returns), set(self.sinks), dict(self.stores)
-
-
-@dataclass
-class Function:
-    qual: str
-    module: Module
-    node: ast.FunctionDef | ast.AsyncFunctionDef
-    cls: str | None
-    outer: str | None
-    summary: Summary = field(default_factory=Summary)
-
-    @property
-    def params(self) -> list[str]:
-        a = self.node.args
-        return [x.arg for x in (*a.posonlyargs, *a.args, *a.kwonlyargs)]
-
-
-@dataclass
-class Module:
-    path: str
-    name: str
-    tree: ast.Module
-    package: bool
-    imports: dict[str, str] = field(default_factory=dict)
-    texts: dict[str, str] = field(default_factory=dict)  # constant strings of the module
-
-
-@dataclass
-class Class:
-    qual: str
-    module: Module
-    bases: list[ast.expr]
-    node: ast.ClassDef | None = None
-
-
 class Analysis:
     def __init__(self, sources: dict[str, str]):
         self.modules: dict[str, Module] = {}
@@ -312,11 +268,14 @@ class Analysis:
         self.classes: dict[str, Class] = {}
         self.attrs: dict[tuple[str, str], Value] = {}      # (class, attribute)
         self.globals: dict[str, Value] = {}                # module.name
-        self.hits: dict[tuple[str, str, int], tuple[Source, tuple[Step, ...]]] = {}
+        # (kind, path, line) -> who, steps, weak checks met on the way
+        self.hits: dict[tuple[str, str, int], tuple[Source, tuple[Step, ...], frozenset]] = {}
+        self.dopo: dict[tuple[str, str, int], object] = {}   # controlli che vengono dopo l'operazione
         self.changed: set[tuple] = set()                   # facts changed in this round
         self.reads: dict[str, set[tuple]] = {}             # unit -> facts it used
         self.unreadable: list[str] = []
         self.too_deep: set[str] = set()
+        self.testi: dict[str, tuple[bool, bool]] = {}      # testo scritto nel codice -> sembra SQL, sembra HTML
         self._suffix: dict[str, list[str]] = {}
         self._models: dict[str, dict | None] = {}
         for path, text in sources.items():
@@ -336,6 +295,13 @@ class Analysis:
                 self._suffix.setdefault(".".join(parts[i:]), []).append(mod.name)
         for mod in self.modules.values():
             self._collect(mod)
+        self.rotte: dict[str, frozenset] = {}    # funzione registrata come pagina -> parametri che sono numeri
+        self.richieste: set[str] = set()         # Depends(funzione): i suoi parametri li riempie la richiesta
+        self._esterne: dict[str, frozenset] = {}
+        self._per_nome: dict[tuple[str, str], list[Function]] | None = None
+        self.metodi = {f.node.name for f in self.functions.values() if f.cls}
+        for mod in self.modules.values():
+            self._registrate(mod)
 
     # ------------------------------------------------------------- names
     def _find_module(self, name: str, near: Module) -> str | None:
@@ -362,8 +328,12 @@ class Analysis:
         self._definitions(mod)
 
     def _imports(self, mod: Module) -> None:
-        for node in ast.walk(mod.tree):
-            if isinstance(node, ast.Import):
+        """Gli import del file. L'albero si percorre una volta sola: qui si mettono da parte anche le chiamate."""
+        for node in nodi(mod.tree):
+            if isinstance(node, ast.Call):
+                if node.args:
+                    mod.chiamate.append(node)
+            elif isinstance(node, ast.Import):
                 for a in node.names:
                     target = a.name if a.asname else a.name.split(".")[0]
                     mod.imports[a.asname or target] = self._find_module(target, mod) or target
@@ -430,6 +400,22 @@ class Analysis:
                 return found
         return None
 
+    def metodo_unico(self, nome: str, vicino: Module) -> Function | None:
+        """Il metodo con quel nome, se ce n'e' uno solo nello stesso file o nel progetto e il nome non e' di quelli che
+        hanno anche i testi, le liste o le librerie: serve quando l'oggetto arriva da un framework e non si sa di che
+        classe e'."""
+        if self._per_nome is None:
+            self._per_nome = {}
+            for f in self.functions.values():
+                if f.cls and f.node.name not in NOMI_COMUNI and not f.node.name.startswith("__"):
+                    for dove in ("", f.module.name):
+                        self._per_nome.setdefault((dove, f.node.name), []).append(f)
+        for dove in (vicino.name, ""):
+            trovati = self._per_nome.get((dove, nome), ())
+            if len(trovati) == 1:
+                return trovati[0]
+        return None
+
     def class_of(self, node: ast.expr | None, mod: Module) -> str | None:
         """Project class named by an expression (annotation or base class)."""
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -447,6 +433,56 @@ class Analysis:
         full = self.canonical(full)
         return full if full in self.classes else None
 
+    # ------------------------------------------------------------- pagine registrate a mano
+    def _registrate(self, mod: Module) -> None:
+        """`app.router.add_get("/x", pagina)`, `path("doc/<path:nome>", vista)`, `Depends(leggi)`: chi riceve i dati
+        della richiesta senza un decoratore sopra."""
+        for n in mod.chiamate:
+            nome = _call_name(n)
+            if nome in ("Depends", "Security"):
+                self.richieste |= self._funzioni_nominate(n.args[0], mod)
+            elif nome in REGISTRANO and len(n.args) + len(n.keywords) > 1:
+                strada = next((a.value for a in n.args if isinstance(a, ast.Constant) and isinstance(a.value, str)), None)
+                if strada is None:
+                    continue
+                numeri = _numeri(strada)
+                for a in (*n.args, *(k.value for k in n.keywords)):
+                    for qual in self._funzioni_nominate(a, mod):
+                        self.rotte[qual] = numeri
+
+    def _funzioni_nominate(self, e: ast.expr, mod: Module) -> set[str]:
+        """La funzione di un nome (`views.scarica`), o i metodi di una vista a classe (`Scarica.as_view()`)."""
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "as_view":
+            e = e.func.value
+        nome = _dotted(e) if isinstance(e, (ast.Name, ast.Attribute)) else None
+        if not nome:
+            return set()
+        testa, _, coda = nome.partition(".")
+        pieno = self.canonical(mod.imports.get(testa, f"{mod.name}.{testa}") + (f".{coda}" if coda else ""))
+        if pieno in self.functions:
+            return {pieno}
+        return {f"{pieno}.{m}" for m in (*op.VERBI, "__init__", "__call__") if f"{pieno}.{m}" in self.functions}
+
+    def nome_pieno(self, e: ast.expr, mod: Module) -> str:
+        """`pd.read_csv` -> pandas.read_csv, visto da quel file."""
+        testa, _, coda = (_dotted(e) or "").partition(".")
+        return self.canonical(mod.imports.get(testa, f"{mod.name}.{testa}") + (f".{coda}" if coda else "")) if testa else ""
+
+    def basi_esterne(self, cls: str | None) -> frozenset:
+        """Le classi di libreria da cui discende una classe del progetto."""
+        if not cls or cls not in self.classes:
+            return frozenset()
+        if cls not in self._esterne:
+            self._esterne[cls] = frozenset()   # un giro di classi che si ereditano a vicenda finisce qui
+            c = self.classes[cls]
+            out: set[str] = set()
+            for b in c.bases:
+                nostra = self.class_of(b, c.module)
+                testa, _, coda = (_dotted(b) or "").partition(".")
+                out |= self.basi_esterne(nostra) if nostra else {c.module.imports.get(testa, testa) + (f".{coda}" if coda else "")}
+            self._esterne[cls] = frozenset(out)
+        return self._esterne[cls]
+
     # ----------------------------------------------------- checked types
     def type_kinds(self, node: ast.expr | None, mod: Module, depth: int = 0) -> frozenset | None:
         """Operations a value is safe for because its type annotation lets only some values through (int, UUID,
@@ -463,6 +499,8 @@ class Analysis:
         name = _dotted(node)
         if name and name.split(".")[-1] in SAFE_TYPES:
             return ALL
+        if name and name.split(".")[-1] in ("HttpUrl", "AnyHttpUrl"):   # un indirizzo http, ma di qualunque sito
+            return frozenset({PROTOCOLLO, debole("solo-protocollo", mod.path, node.lineno)})
         cls = self.class_of(node, mod) if name else None
         return ALL if cls and self._is_enum(cls) else None
 
@@ -598,91 +636,17 @@ class Analysis:
             if old is not None or new.labels or new.cls:
                 self.changed.add(("attr", *key) if isinstance(key, tuple) else ("global", key))
 
-    def report(self, origin: Source, kind: str, path: str, line: int, trace: tuple[Step, ...]) -> None:
+    def report(self, origin: Source, kind: str, path: str, line: int, trace: tuple[Step, ...], deboli: frozenset) -> None:
         sev = SEVERITY[kind].get(origin.who)
         if sev is None:
             return
         key = (kind, path, line)
         old = self.hits.get(key)
         if old is None or (sev.rank, -len(trace)) > (SEVERITY[kind][old[0].who].rank, -len(old[1])):
-            self.hits[key] = (origin, trace)
+            self.hits[key] = (origin, trace, deboli)
 
 
-def _shape(v: Value):
-    return ({o: c for o, (c, _) in v.labels.items()}, v.cls, v.sql,
-            [_shape(x) for x in v.items] if v.items else None, _shape(v.keys) if v.keys else None,
-            sorted((k, _shape(x)) for k, x in v.fields.items()) if v.fields else None)
-
-
-def _key(e: ast.expr | None) -> str | None:
-    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) and "[" not in e.value else None
-
-
-def _field(v: Value, key: str) -> Value:
-    """`d["key"]`: the value stored under that key if known; for a parameter, a label of its own (`p[key]`), so
-    that the caller can pass the value of that key only."""
-    if v.fields is not None and key in v.fields:
-        return v.fields[key]
-    if any(isinstance(o, Param) for o in v.labels):
-        # with some keys assigned here (p["a"] = ...), the other keys come from the parameter itself only
-        labels: dict[Origin, tuple[frozenset, tuple[Step, ...]]] = {}
-        for o, x in v.labels.items():
-            if not isinstance(o, Param):
-                labels[o] = x
-            elif v.fields is None or "[" not in o.name:
-                labels[Param(f"{o.name}[{key}]")] = x
-        return Value(labels, sql=v.sql)
-    return Value(v.labels, sql=v.sql)
-
-
-def _bound(bound: dict[str, Value], name: str) -> Value | None:
-    """The value passed for a parameter, or for one key of it (`stato[log]`, see _field)."""
-    base, _, rest = name.partition("[")
-    v = bound.get(base)
-    if v is None or not rest:
-        return v
-    for key in re.findall(r"([^\[\]]*)\]", rest):
-        if v.fields is None or key not in v.fields:
-            break
-        v = v.fields[key]
-    return v
-
-
-def _dotted(node: ast.AST | None) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        base = _dotted(node.value)
-        return f"{base}.{node.attr}" if base else None
-    if isinstance(node, ast.Call):  # requests.Session().get
-        return _dotted(node.func)
-    return None
-
-
-Env = dict[str, Value]
-V = TypeVar("V")
-
-
-def merge_envs(envs: list[dict[str, V] | None], joiner: Callable[[list[V]], V]) -> dict[str, V] | None:
-    """The variables after branches that meet again (None: a branch that does not arrive)."""
-    alive = [e for e in envs if e is not None]
-    if not alive:
-        return None
-    if len(alive) == 1:
-        return dict(alive[0])
-    out: dict[str, V] = {}
-    for n in {n for e in alive for n in e}:
-        values = [e[n] for e in alive if n in e]
-        # the same value on every branch (the usual case) is kept as it is: joining it would give an equal copy
-        out[n] = values[0] if all(v is values[0] for v in values) else joiner(values)
-    return out
-
-
-def _merge_env(envs: list[Env | None]) -> Env | None:
-    return merge_envs(envs, join)
-
-
-class Walker:
+class Walker(Controlli):
     """Walks one function (or the top level of a module)."""
 
     def __init__(self, an: Analysis, mod: Module, fn: Function | None):
@@ -692,7 +656,9 @@ class Walker:
         self.loops: list[list[Env]] = []
         self.global_names: set[str] = set()
         self.reads: set[tuple] = set()
-        self.html_return = False  # route Flask: un testo restituito e' la pagina HTML
+        self.risolti: dict[str, str] = {}     # nome scritto qui -> nome per intero
+        self.html_return = ""  # la funzione risponde a una pagina: "testo" se lo e' solo cio' che ha dei tag, "tutto"
+        self.prepara()
 
     # ------------------------------------------------------------ entries
     def module(self) -> None:
@@ -701,17 +667,29 @@ class Walker:
     def function(self) -> None:
         fn = self.fn
         assert fn is not None
-        quadri = {v.split(".")[0] for v in self.mod.imports.values()}
-        self.html_return = self._route(fn.node)[0] and bool(quadri & {"flask", "quart"}) and "fastapi" not in quadri
-        self.block(fn.node.body, self._parameters(fn))
+        self.html_return = self._pagina(fn)
+        fine = self.block(fn.node.body, self._parameters(fn))
+        if fine is not None:
+            self.verita(None, fine)
         if self.summary.key() != fn.summary.key():
             fn.summary = self.summary
             self.an.changed.add(("function", fn.qual))
 
+    def _pagina(self, fn: Function) -> str:
+        """Cosa diventa HTML di cio' che la funzione restituisce."""
+        if not self._route(fn)[0]:
+            return ""
+        for d in fn.node.decorator_list:
+            for k in d.keywords if isinstance(d, ast.Call) else ():
+                if k.arg == "response_class":
+                    return "tutto" if (_dotted(k.value) or "").endswith("HTMLResponse") else ""
+        quadri = {v.split(".")[0] for v in self.mod.imports.values()}
+        return "testo" if quadri & {"flask", "quart", "bottle"} and "fastapi" not in quadri else ""
+
     def _parameters(self, fn: Function) -> Env:
         """The value of every parameter when the function starts."""
         env: Env = {}
-        web, safe = self._route(fn.node)
+        web, safe = self._route(fn)
         args = fn.node.args
         static = _decorated(fn.node, "staticmethod")
         positional = [*args.posonlyargs, *args.args]
@@ -725,7 +703,26 @@ class Walker:
             injected = (isinstance(default, ast.Call) and _call_name(default) not in FASTAPI_PARAMS) or _injected(a)
             env[a.arg] = self._parameter(a, web and a.arg not in safe and not injected,
                                          self.an._constrained(default, self.mod) if isinstance(default, ast.Call) else None)
+            if injected:
+                self._dipendenza(a, default, env)
+        if fn.riga_di_comando is None:
+            fn.riga_di_comando = _riga_di_comando(fn.node)
+        for nome in fn.riga_di_comando:
+            env[nome] = env[nome].cleaned(NON_DA_QUI)
+        if [a.arg for a in args.args[:2]] == ["event", "context"]:   # AWS Lambda dietro un API Gateway
+            env["event"].fields = {k: self.source("web", M_("richiesta web ({codice})", codice=f"event.{k}"), fn.node)
+                                   for k in op.CHIAVI_EVENTO}
         return env
+
+    def _dipendenza(self, a: ast.arg, default: ast.expr | None, env: Env) -> None:
+        """`filtro = Depends(leggi_filtro)`: il parametro e' cio' che restituisce quella funzione."""
+        chiamate = [default, *(ast.walk(a.annotation) if a.annotation is not None else ())]
+        for d in chiamate:
+            if isinstance(d, ast.Call) and _call_name(d) in ("Depends", "Security") and d.args:
+                fn = self.an.functions.get(self.resolve(d.args[0], {}) or "")
+                if fn is not None and not fn.cls:
+                    v = self.apply(fn, d, [], {})
+                    env[a.arg] = replace(join([env[a.arg], v]), cls=env[a.arg].cls or v.cls)
 
     def _parameter(self, a: ast.arg, from_web: bool, checked: frozenset | None = None) -> Value:
         kinds = self.an.type_kinds(a.annotation, self.mod)
@@ -733,18 +730,43 @@ class Walker:
         if kinds == ALL:
             return Value()
         clean = kinds or frozenset()
-        v = Value({Param(a.arg): (clean, ())}, self.an.class_of(a.annotation, self.mod))
-        if from_web:
+        v = Value({Param(a.arg): (clean, ())}, self.an.class_of(a.annotation, self.mod) or self._classe_di_libreria(a.annotation))
+        if from_web and v.cls != op.RICHIESTA:
             src = Source("web", M_("parametro '{nome}' della richiesta web", nome=a.arg), self.mod.path, a.lineno)
             v.labels[src] = (clean, ())
         return v
 
-    def _route(self, node) -> tuple[bool, set[str]]:
-        for d in node.decorator_list:
-            if (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in ROUTES and d.args
-                    and isinstance(d.args[0], ast.Constant) and str(d.args[0].value).startswith("/")):
-                return True, set(re.findall(r"<(?:int|float|uuid):(\w+)>", str(d.args[0].value)))
-        return False, set()
+    def _classe_di_libreria(self, annotazione: ast.expr | None) -> str | None:
+        """`request: web.Request`, `client: httpx.AsyncClient`, `file: UploadFile`: cosa sono, per chi li usa."""
+        annotazione = _unquoted(annotazione)
+        for n in ast.walk(annotazione) if annotazione is not None else ():
+            nome = self.resolve(n, {}) if isinstance(n, (ast.Name, ast.Attribute)) else None
+            if nome in op.CLIENTI:
+                return op.CLIENTE_SENZA_RINVII if nome.startswith("httpx") else op.CLIENTE
+            if nome in op.TIPI_RICHIESTA:
+                return op.RICHIESTA
+            if nome in op.TIPI_FILE:
+                return op.CARICATO
+        return None
+
+    def _route(self, fn: Function) -> tuple[bool, frozenset]:
+        """La funzione risponde a un indirizzo del sito? E quali dei suoi parametri sono numeri."""
+        for d in fn.node.decorator_list:
+            if not isinstance(d, ast.Call):
+                continue
+            nome = self.resolve(d.func, {}) or ""
+            if not (isinstance(d.func, ast.Attribute) and d.func.attr in ROUTES or nome.startswith(("bottle.", "sanic."))):
+                continue
+            strada = d.args[0] if d.args else op.parola(d, "path", "rule", "uri")
+            if isinstance(strada, ast.Constant) and str(strada.value).startswith("/"):
+                return True, _numeri(str(strada.value))
+        if fn.qual in self.an.rotte:
+            return True, self.an.rotte[fn.qual]
+        if fn.qual in self.an.richieste:
+            return True, frozenset()
+        if fn.cls and fn.node.name in op.VERBI and self.an.basi_esterne(fn.cls) & op.BASI_VISTE:
+            return True, frozenset()
+        return False, frozenset()
 
     # --------------------------------------------------------- statements
     def block(self, body: list[ast.stmt], env: Env | None) -> Env | None:
@@ -768,6 +790,7 @@ class Walker:
 
     def _s_assign(self, s: ast.Assign, env: Env) -> Env | None:
         v = self.eval(s.value, env)
+        self.dopo_chiamata(s.value, env)
         for t in s.targets:
             self.assign(t, v, env, s.value)
         return env
@@ -785,10 +808,14 @@ class Walker:
     def _s_return(self, s: ast.Return, env: Env) -> Env | None:
         v = self.eval(s.value, env) if s.value else Value()
         self.summary.returns = join([self.summary.returns, v])
-        if self.html_return and s.value is not None and _testo_html(s.value):
-            for o, (clean, trace) in v.labels.items():
-                if "html" not in clean:
-                    self.sink(o, "html", self.mod.path, s.lineno, trace)
+        self.verita(s.value, env)
+        if self.html_return and s.value is not None:
+            pagina = v.items[0] if v.items else v    # return pagina, 200
+            if pagina.html or _testo_html(s.value) or (self.html_return == "tutto" and not isinstance(s.value, ast.Dict)):
+                self.arriva("html", pagina, s)
+            for testate in v.items or ():            # return "", 302, {"Location": x}
+                if testate.fields and "Location" in testate.fields:
+                    self.arriva("redirect", testate.fields["Location"], s)
         return None
 
     def _s_raise(self, s: ast.Raise, env: Env) -> Env | None:
@@ -803,8 +830,21 @@ class Walker:
 
     def _s_if(self, s: ast.If, env: Env) -> Env | None:
         self.eval(s.test, env)
-        yes, no = self.guards(s.test)
-        return _merge_env([self.block(s.body, _apply(env, yes)), self.block(s.orelse, _apply(env, no))])
+        yes, no = self.prove_di(s.test, env)
+        si, altro = self.block(s.body, self.applica(env, yes)), self.block(s.orelse, self.applica(env, no))
+        out = _merge_env([si, altro])
+        if out is not None and si is not None and altro is not None:
+            self._solo_un_ramo(s, {**no, **yes}, out)
+        return out
+
+    def _solo_un_ramo(self, s: ast.If, prove: dict[str, frozenset], env: Env) -> None:
+        """Il controllo c'e', ma chi non lo passa va avanti lo stesso: il dato dopo l'if e' quello di prima."""
+        for nome, p in prove.items():
+            forti = p & ALL
+            v = env.get(nome)
+            if forti and forti != ALL and v is not None and any(not forti <= c for c, _ in v.labels.values()):
+                nota = replace(debole("solo-un-ramo", self.mod.path, s.lineno), tipi=forti)
+                env[nome] = v.prove(lambda c, forti=forti, nota=nota: c if forti <= c else c | {nota})
 
     def _s_with(self, s, env: Env) -> Env | None:
         for item in s.items:
@@ -844,7 +884,7 @@ class Walker:
 
     def _s_assert(self, s: ast.Assert, env: Env) -> Env | None:
         self.eval(s.test, env)
-        return _apply(env, self.guards(s.test)[0])
+        return self.applica(env, self.prove_di(s.test, env)[0])
 
     def _s_delete(self, s: ast.Delete, env: Env) -> Env | None:
         for t in s.targets:
@@ -854,6 +894,7 @@ class Walker:
 
     def _s_expr(self, s: ast.Expr, env: Env) -> Env | None:
         self.eval(s.value, env)
+        self.dopo_chiamata(s.value, env, ignorata=True)
         if isinstance(s.value, ast.Call) and (_dotted(s.value) in EXITS
                                               or self.resolve(s.value.func, env) in NON_TORNANO):
             return None
@@ -862,17 +903,31 @@ class Walker:
     def loop(self, s, env: Env) -> Env | None:
         self.loops.append([])
         out: Env | None = dict(env)
+        sempre = isinstance(s, ast.For) and self._elenco_pieno(s.iter)   # il corpo gira di sicuro almeno una volta
         for _ in range(2):  # the second pass sees what the first one assigned
             inner = dict(out or env)
             if isinstance(s, ast.While):
                 self.eval(s.test, inner)
+                inner = self.applica(inner, self.prove_di(s.test, inner)[0])
             else:
                 self.assign(s.target, self.eval(s.iter, inner).iterated(), inner)
-            out = _merge_env([out, self.block(s.body, inner), *self.loops[-1]])
+            out = _merge_env([None if sempre else out, self.block(s.body, inner), *self.loops[-1]])
+            if out is None:
+                break
         self.loops.pop()
         return self.block(s.orelse, out) if s.orelse else out
 
+    def _elenco_pieno(self, e: ast.expr) -> bool:
+        """`for a, b in TABELLA.items()`, `for c in "<>&"`: un elenco scritto nel codice, che ha almeno una voce."""
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "items":
+            e = e.func.value
+        e, _ = self.valore_di(e)
+        return bool(e.keys if isinstance(e, ast.Dict) else e.elts if isinstance(e, (ast.Tuple, ast.List, ast.Set)) else self.testo_di(e))
+
     def assign(self, target: ast.expr, v: Value, env: Env, value: ast.expr | None = None) -> None:
+        if self.con_luoghi and (dove := luogo(target)):
+            self.dimentica(dove, env)
+            env.pop(dove, None)
         if isinstance(target, ast.Name):
             env[target.id] = v
             if self.fn is None or target.id in self.global_names:
@@ -888,12 +943,14 @@ class Walker:
 
     def _assign_item(self, target: ast.Subscript, v: Value, env: Env) -> None:
         key = _key(target.slice)
+        if key == "Location":     # response.headers["Location"] = x
+            self.arriva("redirect", v, target)
         old = self.eval(target.value, env) if key is not None and isinstance(target.value, ast.Name) else None
         if old is not None and (old.fields is not None or any(isinstance(o, Param) for o in old.labels)):
             # d["key"] = v in a dict written in the code, or in a dict received as parameter
             new = join([Value(old.labels, sql=old.sql), Value(v.labels, sql=v.sql)])
             new.cls, new.keys, new.fields = old.cls, old.keys, {**(old.fields or {}), key or "": v}
-            self.assign(target.value, new, env)
+            self.assign(target.value, _piano(new), env)
             return
         self.absorb(target.value, v, env, self.eval(target.slice, env))
 
@@ -910,143 +967,49 @@ class Walker:
     def store_attr(self, target: ast.Attribute, v: Value, env: Env) -> None:
         owner = self.eval(target.value, env)
         if not owner.cls:
-            self.absorb(target.value, v, env)
+            modulo = self.resolve(target.value, env)
+            if modulo in self.an.modules:       # config.CARTELLA = x
+                self.an.merge_into(self.an.globals, f"{modulo}.{target.attr}", v)
+                return
+            self._campo(target, v, env)
             return
         self.an.merge_into(self.an.attrs, (owner.cls, target.attr), v)
         for o, (clean, _) in v.labels.items():
             if isinstance(o, Param):
                 key = (o.name, owner.cls, target.attr)
-                self.summary.stores[key] = self.summary.stores.get(key, ALL) & clean
+                self.summary.stores[key] = comuni(self.summary.stores[key], clean) if key in self.summary.stores else clean
+
+    def _campo(self, target: ast.Attribute, v: Value, env: Env) -> None:
+        """`stato.righe = v` su un oggetto di cui non si sa la classe: chi riceve l'oggetto intero riceve anche v, ma
+        `stato.cartella` resta quello di prima (`fields[""]`: l'oggetto prima che gli si cambiasse un campo)."""
+        x = target.value
+        prima = env.get(x.id) if isinstance(x, ast.Name) else None
+        self.absorb(x, v, env)
+        if prima is None or not v.labels or not isinstance(x, ast.Name):
+            return
+        campi = prima.fields if prima.fields and "" in prima.fields else {"": prima}
+        nome = f".{target.attr}"
+        campi = {**campi, nome: join([campi.get(nome) or Value(), v])}
+        env[x.id] = _piano(replace(env[x.id], fields=campi))
 
     def absorb(self, container: ast.expr, v: Value, env: Env, key: Value | None = None) -> None:
         """`container` now also holds `v` (item assignment, append...)."""
         keys = [v.keys or Value(), key or Value()]
-        v = Value(v.labels, None, v.sql)
+        v = Value(v.labels, None, v.sql, html=v.html)
         if isinstance(container, ast.Name) and (v.labels or any(k.labels for k in keys)):
             old = self.eval(container, env)
-            new = join([Value(old.labels, sql=old.sql), v])
+            new = join([Value(old.labels, sql=old.sql, html=old.html), v])
             new.cls, new.keys = old.cls, join([old.keys, *keys]) if old.keys else None
+            if container.id not in env and self.fn is not None:   # un elenco del modulo: lo leggono anche le altre funzioni
+                nome = self.an.canonical(self.mod.imports.get(container.id, f"{self.mod.name}.{container.id}"))
+                if nome.rpartition(".")[0] in self.an.modules and nome not in self.an.modules:
+                    self.an.merge_into(self.an.globals, nome, new)
+                return
             self.assign(container, new, env)
         elif isinstance(container, ast.Attribute) and v.labels:
-            self.store_attr(container, v, env)
+            self.store_attr(container, join([self.eval(container, env).plain(), v]), env)
         elif isinstance(container, ast.Subscript):
             self.absorb(container.value, v, env)
-
-    # ------------------------------------------------------------- guards
-    def guards(self, test: ast.expr, mixed: bool = False) -> tuple[dict[str, frozenset], dict[str, frozenset]]:
-        """Variables proven valid when the test is true / false.
-
-        `mixed`: the test is one of several alternatives, as in `c.isalnum() or c == "/"`,
-        so a single character may be one piece of a longer text.
-        """
-        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-            yes, no = self.guards(test.operand, mixed)
-            return no, yes
-        if isinstance(test, ast.BoolOp):
-            return self._guards_bool(test, mixed)
-        found = None
-        if isinstance(test, ast.Compare) and len(test.ops) == 1:
-            found = self._guards_compare(test, mixed)
-        elif isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
-            found = self._guards_call(test, test.func)
-        elif isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.args \
-                and VALIDATOR_NAME.search(test.func.id):  # is_safe_url(dest), url_has_allowed_host_and_scheme(...)
-            found = {n: frozenset({"redirect", "url"}) for n in map(_checked, test.args) if n}, {}
-        return found or ({}, {})
-
-    def _guards_bool(self, test: ast.BoolOp, mixed: bool):
-        conj = isinstance(test.op, ast.And)
-        both: dict[str, frozenset] = {}  # every part holds: what each one proves
-        for v in test.values:
-            for n, kinds in self.guards(v, mixed)[0 if conj else 1].items():
-                both[n] = both.get(n, frozenset()) | kinds
-        some = [self.guards(v, True)[1 if conj else 0] for v in test.values]  # one holds: what all prove
-        either = {n: frozenset.intersection(*(p[n] for p in some)) for n in some[0] if all(n in p for p in some)}
-        return (both, either) if conj else (either, both)
-
-    def _guards_compare(self, test: ast.Compare, mixed: bool):
-        radice = self._guards_stessa_radice(test)
-        if radice is not None:
-            return radice
-        name = _checked(test.left)
-        if not name:
-            return None
-        op, right = test.ops[0], test.comparators[0]
-        if isinstance(op, (ast.In, ast.NotIn)):
-            chars = self.characters(right, mixed)
-            if chars is None and isinstance(right, ast.Constant):
-                return {}, {}
-            found = {name: ALL if chars is None else _safe_with(chars)}
-            return (found, {}) if isinstance(op, ast.In) else ({}, found)
-        if isinstance(op, (ast.Eq, ast.NotEq)) and _is_constant(right) and not _is_none(right):
-            one = right.value if isinstance(right, ast.Constant) else None
-            found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
-            return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
-        return None
-
-    def _guards_stessa_radice(self, test: ast.Compare):
-        """`os.path.commonpath([base, p]) == base`: p sta dentro base, se prima e' stato risolto (con un ".." dentro
-        il confronto passerebbe lo stesso)."""
-        op, chiamata, base = test.ops[0], test.left, test.comparators[0]
-        if isinstance(base, ast.Call) and not isinstance(chiamata, ast.Call):
-            chiamata, base = base, chiamata
-        if not (isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(chiamata, ast.Call) and len(chiamata.args) == 1
-                and self.resolve(chiamata.func, {}) == "os.path.commonpath"
-                and isinstance(chiamata.args[0], (ast.List, ast.Tuple))):
-            return None
-        altri = [x for x in chiamata.args[0].elts if ast.unparse(x) != ast.unparse(base)]
-        if len(altri) != 1 or len(chiamata.args[0].elts) < 2:
-            return None
-        nomi = [n.id for n in ast.walk(altri[0]) if isinstance(n, ast.Name) and self._risolto(altri[0], n.id)]
-        found = {n: frozenset({"path"}) for n in nomi}
-        return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
-
-    def _risolto(self, e: ast.expr, nome: str) -> bool:
-        """Il percorso e' senza "..": risolto li' (`realpath(p)`) o in ogni assegnazione di quella variabile."""
-        if isinstance(e, ast.Call):
-            return _risolve(e)
-        corpo = self.fn.node if self.fn else self.mod.tree
-        valori = [s.value for s in ast.walk(corpo) if isinstance(s, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
-                  and any(isinstance(t, ast.Name) and t.id == nome for t in getattr(s, "targets", None) or [s.target])]
-        return isinstance(e, ast.Name) and bool(valori) and all(isinstance(v, ast.Call) and _risolve(v) for v in valori)
-
-    def _guards_call(self, test: ast.Call, func: ast.Attribute):
-        attr = func.attr
-        if attr in VALIDATORS or (attr == "match" and test.args):
-            names = [_checked(func.value), *(_checked(a) for a in test.args)]
-            kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
-            return {n: kinds for n in names if n}, {}
-        if attr == "startswith" and (start := _checked(func.value)):
-            prefissi = _prefissi(test.args[0]) if test.args else None
-            vero, falso = _redirect_da_prefissi(prefissi)
-            return {start: frozenset({"path", "url"}) | vero}, ({start: falso} if falso else {})
-        if VALIDATOR_NAME.search(attr) and test.args:
-            names = [_checked(a) for a in test.args]
-            return {n: frozenset({"redirect", "url"}) for n in names if n}, {}
-        return None
-
-    def characters(self, e: ast.expr, mixed: bool) -> str | None:
-        """Characters accepted by `c in e`, when they are written in the code."""
-        if isinstance(e, ast.Constant):
-            return e.value if isinstance(e.value, str) else None
-        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
-            left, right = self.characters(e.left, mixed), self.characters(e.right, mixed)
-            return None if left is None or right is None else left + right
-        if isinstance(e, ast.Call) and _dotted(e.func) in ("set", "frozenset") and len(e.args) == 1:
-            return self.characters(e.args[0], mixed)
-        if mixed and isinstance(e, (ast.Tuple, ast.List, ast.Set)):
-            return _letters(e)
-        return self._named_characters(e)
-
-    def _named_characters(self, e: ast.expr) -> str | None:
-        """`string.ascii_letters` or a constant of the module."""
-        name = _dotted(e) or ""
-        head, dot, rest = name.partition(".")
-        full = self.mod.imports.get(head, "") + dot + rest
-        if full.startswith("string."):
-            known = getattr(string, full.removeprefix("string."), None)
-            return known if isinstance(known, str) else None
-        return self.mod.texts.get(name)
 
     # -------------------------------------------------------- expressions
     def eval(self, e: ast.expr | None, env: Env) -> Value:
@@ -1062,16 +1025,85 @@ class Walker:
         return Value()
 
     def _e_constant(self, e: ast.Constant, env: Env) -> Value:
-        return Value(sql=isinstance(e.value, str) and bool(SQL_TEXT.search(e.value)))
+        if not isinstance(e.value, str):
+            return Value()
+        visto = self.an.testi.get(e.value)
+        if visto is None:
+            visto = self.an.testi[e.value] = bool(SQL_TEXT.search(e.value)), bool(TAG.search(e.value))
+        return Value(sql=visto[0], html=visto[1])
 
     def _e_joined(self, e: ast.JoinedStr, env: Env) -> Value:
-        v = join(self.eval(x.value if isinstance(x, ast.FormattedValue) else x, env).plain() for x in e.values)
-        text = "".join(str(x.value) if isinstance(x, ast.Constant) else " x " for x in e.values)
-        return self.composed(v, text)
+        return self.composto(self.pezzi(e, env), e)
 
     def _e_binop(self, e: ast.BinOp, env: Env) -> Value:
-        v = join([self.eval(e.left, env).plain(), self.eval(e.right, env).plain()])
-        return self.composed(v, _leading_text(e.left)) if isinstance(e.op, (ast.Add, ast.Mod)) else v
+        if isinstance(e.op, ast.Add):
+            return self.composto(self.pezzi(e, env), e)
+        if isinstance(e.op, ast.Mod) and (modello := self.testo_di(e.left)) is not None:
+            return self.composto(self._pezzi_percento(modello, e.right, env), e)
+        return join([self.eval(e.left, env).plain(), self.eval(e.right, env).plain()])
+
+    def composto(self, pezzi: list[str | Value], e: ast.expr) -> Value:
+        prima, self.riga = getattr(self, "riga", 0), e.lineno
+        try:
+            return self.componi(pezzi)
+        finally:
+            self.riga = prima
+
+    def pezzi(self, e: ast.expr, env: Env) -> list[str | Value]:
+        """Un testo composto (f"...", a + b), un pezzo per volta: i testi scritti nel codice e i dati."""
+        if isinstance(e, ast.JoinedStr):
+            return [p for x in e.values for p in self.pezzi(x.value if isinstance(x, ast.FormattedValue) else x, env)]
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+            return [*self.pezzi(e.left, env), *self.pezzi(e.right, env)]
+        v = self.eval(e, env)
+        testo = self.testo_di(e) if not v.labels else None
+        return [v if testo is None else testo]
+
+    def _pezzi_percento(self, modello: str, destra: ast.expr, env: Env) -> list[str | Value]:
+        """`"<b>%s</b>" % nome`, `"... %(nome)s" % dati`."""
+        intero = self.eval(destra, env)
+        uno_per_uno = list(destra.elts) if isinstance(destra, ast.Tuple) else [destra]
+        out: list[str | Value] = []
+        fine = n = 0
+        for m in re.finditer(r"%(?:\((\w+)\))?[#0\- +]*(?:\*|\d+)?(?:\.\d+)?([a-zA-Z%])", modello):
+            out.append(modello[fine:m.start()])
+            fine = m.end()
+            if m.group(2) == "%":
+                out.append("%")
+                continue
+            if m.group(1):
+                v = _field(intero, m.group(1))
+            else:
+                v = self.eval(uno_per_uno[n], env) if n < len(uno_per_uno) and len(uno_per_uno) > 1 else intero.plain()
+                n += 1
+            out.append(Value() if m.group(2) in "dixXeEfFgGc" else v)
+        return [*out, modello[fine:]]
+
+    def _pezzi_format(self, modello: str, args: list[Value], kwargs: dict[str | None, Value]) -> list[str | Value] | None:
+        """`"<b>{}</b>".format(x)`, `MODELLO.format(nome=x)`."""
+        try:
+            parti = list(string.Formatter().parse(modello))
+        except ValueError:
+            return None
+        out: list[str | Value] = []
+        n = 0
+        for testo, campo, forma, _ in parti:
+            out.append(testo)
+            if campo is None:
+                continue
+            nome = re.split(r"[.\[]", campo)[0]
+            if nome == "":
+                nome, n = str(n), n + 1
+            if nome.isdigit():
+                v = args[int(nome)] if int(nome) < len(args) else None
+            else:
+                v = kwargs.get(nome)
+            if v is None and None in kwargs:      # .format(**campi)
+                v = _field(kwargs[None], nome)
+            if v is None:
+                v = join([*(a.plain() for a in args), *(a.plain() for a in kwargs.values())])
+            out.append(Value() if (forma or "")[-1:] in tuple("dxXeEfFgG%") else v)
+        return out
 
     def _e_test(self, e, env: Env) -> Value:  # comparisons and `not x`: a boolean, no text
         for x in ast.iter_child_nodes(e):
@@ -1081,26 +1113,43 @@ class Walker:
 
     def _e_ifexp(self, e: ast.IfExp, env: Env) -> Value:
         self.eval(e.test, env)
-        yes, no = self.guards(e.test)
-        return join([self.eval(e.body, _apply(env, yes)), self.eval(e.orelse, _apply(env, no))])
+        yes, no = self.prove_di(e.test, env)
+        return join([self.eval(e.body, self.applica(env, yes)), self.eval(e.orelse, self.applica(env, no))])
 
     def _e_named(self, e: ast.NamedExpr, env: Env) -> Value:
         v = self.eval(e.value, env)
         self.assign(e.target, v, env)
         return v
 
+    def _e_boolop(self, e: ast.BoolOp, env: Env) -> Value:
+        """`controllato(x) and usa(x)`: ogni pezzo vale dopo quelli prima di lui."""
+        valori = [self.eval(e.values[0], env)]
+        for prima, x in zip(e.values, e.values[1:], strict=False):
+            yes, no = self.prove_di(prima, env)
+            prove = yes if isinstance(e.op, ast.And) else no
+            env = self.applica(env, prove) if prove else env
+            valori.append(self.eval(x, env))
+        return join(valori)
+
     def _e_subscript(self, e: ast.Subscript, env: Env) -> Value:
         if _dotted(e.value) == "sys.argv" and isinstance(e.slice, ast.Constant) and e.slice.value == 0:
             return Value()
         self.eval(e.slice, env)
+        if self.con_luoghi and (dove := luogo(e)) in env:
+            return env[dove or ""]
         v = self.eval(e.value, env)
         i = e.slice.value if isinstance(e.slice, ast.Constant) else None
         if v.items and isinstance(i, int) and i < len(v.items):
             return v.items[i]
         key = _key(e.slice)
+        if v.cls == op.CARICATI:
+            return Value(v.labels, op.CARICATO)
         if key is not None:
             return _field(v, key)
-        return Value(v.labels, sql=v.sql)
+        parte = v.parte
+        if parte is not None and parte.che == "indirizzo":   # urlsplit(x)[1]
+            parte = Parte({0: "schema", 1: "host", 2: "percorso"}.get(i if isinstance(i, int) else -1, "resto"), parte.di)
+        return Value(v.labels, sql=v.sql, html=v.html, parte=parte)
 
     def _e_tuple(self, e: ast.Tuple, env: Env) -> Value:
         if not e.elts or any(isinstance(x, ast.Starred) for x in e.elts):
@@ -1119,7 +1168,7 @@ class Walker:
         v.keys = join([*(self.eval(k, env).plain() for k in e.keys if k), *(x.keys or Value(x.labels) for x in spread)])
         if all(_key(k) is not None for k in e.keys):
             v.fields = {_key(k) or "": x for k, x in zip(e.keys, values, strict=True)}
-        return v
+        return _piano(v)
 
     def _e_comprehension(self, e, env: Env) -> Value:
         inner = dict(env)
@@ -1127,7 +1176,7 @@ class Walker:
             self.assign(g.target, self.eval(g.iter, inner).iterated(), inner)
             for test in g.ifs:
                 self.eval(test, inner)
-                inner = _apply(inner, self.guards(test)[0])
+                inner = self.applica(inner, self.prove_di(test, inner)[0])
         if isinstance(e, ast.DictComp):
             return replace(self.eval(e.value, inner).plain(), keys=self.eval(e.key, inner).plain())
         return self.eval(e.elt, inner)
@@ -1140,13 +1189,6 @@ class Walker:
     def _e_inner(self, e, env: Env) -> Value:  # await x, *x
         return self.eval(e.value, env)
 
-    def composed(self, v: Value, text: str) -> Value:
-        if SQL_TEXT.search(text):
-            v = replace(v, sql=True)
-        if re.match(r"https?://[^/\s]+/", text) and " x " not in text.split("/")[2]:
-            v = v.cleaned({"url", "redirect"})  # the host is fixed
-        return v
-
     def name(self, e: ast.Name, env: Env) -> Value:
         if e.id in env and e.id not in self.global_names:
             return env[e.id]
@@ -1157,7 +1199,7 @@ class Walker:
                 return self.an.globals[name]
         return Value()
 
-    def source(self, who: str, what: str, node: ast.expr) -> Value:
+    def source(self, who: str, what: str, node: ast.expr | ast.stmt) -> Value:
         return Value({Source(who, what, self.mod.path, node.lineno): (frozenset(), ())})
 
     def resolve(self, node: ast.expr, env: Env) -> str | None:
@@ -1168,6 +1210,11 @@ class Walker:
         head, _, rest = name.partition(".")
         if head in env:
             return None
+        if name not in self.risolti:
+            self.risolti[name] = self._nome_intero(name, head, rest)
+        return self.risolti[name]
+
+    def _nome_intero(self, name: str, head: str, rest: str) -> str:
         scope = self.scope
         while scope != self.mod.name and scope:  # functions defined inside functions
             if f"{scope}.{name}" in self.an.functions:
@@ -1179,28 +1226,52 @@ class Walker:
         return local if local in self.an.functions or local in self.an.classes else name
 
     def attribute(self, e: ast.Attribute, env: Env) -> Value:
+        if self.con_luoghi and (dove := luogo(e)) in env:
+            return env[dove or ""]
         full = self.resolve(e, env)
-        known = self._attribute_source(e, full)
+        base = self.eval(e.value, env)
+        known = self._attribute_source(e, full, base)
         if known is not None:
             return known
-        base = self.eval(e.value, env)
         if e.attr in CLEAN_ATTRS:
             return Value()
+        if base.cls == op.CARICATO:     # file.filename e' un testo, file.stream e' ancora il file
+            return replace(base, cls=op.CARICATO if e.attr in ("file", "stream", "raw") else None)
         if base.cls:
             return self._instance_attribute(e, base)
+        if base.parte is not None:
+            return self._pezzo_di_indirizzo(e, base)
+        if base.fields and "" in base.fields:
+            if (campo := base.fields.get(f".{e.attr}")) is not None:
+                return campo
+            base = base.fields[""]
         self.reads.add(("global", full or ""))
         if full and full in self.an.globals:
             return self.an.globals[full]
         out = replace(base, cls=None)
         return out.cleaned({"path"}) if e.attr in ("name", "stem", "suffix") else out
 
-    def _attribute_source(self, e: ast.Attribute, full: str | None) -> Value | None:
+    def _pezzo_di_indirizzo(self, e: ast.Attribute, base: Value) -> Value:
+        """`urlsplit(url).hostname`: un pezzo dell'indirizzo, che ricorda di quale indirizzo."""
+        parte = base.parte
+        if parte is None or e.attr in ("port", *CLEAN_ATTRS):
+            return Value()
+        che = op.PARTI_INDIRIZZO.get(e.attr, "resto") if parte.che == "indirizzo" else parte.che
+        v = Value(base.labels, parte=Parte(che, parte.di))
+        if che == "host":     # un nome di sito non contiene / ne' protocollo
+            return v.cleaned({"path"})
+        return v.cleaned({CON_BARRA}) if che == "percorso" else v
+
+    def _attribute_source(self, e: ast.Attribute, full: str | None, base: Value) -> Value | None:
         """sys.argv, os.environ, request.args, message.text: data from outside."""
         if full in LOCAL_VALUES:
             what = M_("argomenti del comando") if full == "sys.argv" else M_("variabile d'ambiente")
             return self.source("local", what if full != "sys.stdin" else M_("testo in ingresso"), e)
         text = _dotted(e) or ""
-        if e.attr in REQUEST_ATTRS and text.split(".")[-2:-1] == ["request"]:
+        if e.attr in REQUEST_ATTRS and (text.split(".")[-2:-1] == ["request"] or base.cls == op.RICHIESTA):
+            v = self.source("web", M_("richiesta web ({codice})", codice=text or e.attr), e)
+            return replace(v, cls=op.CARICATI) if e.attr in ("files", "FILES") else v
+        if e.attr in ("path", "headers", "rfile") and base.cls and self.an.basi_esterne(base.cls) & op.BASI_HTTP:
             return self.source("web", M_("richiesta web ({codice})", codice=text), e)
         if CHAT.search(text):
             return self.source("web", M_("messaggio ricevuto ({codice})", codice=text), e)
@@ -1264,11 +1335,14 @@ class Walker:
             return known
         full = full or ""
         self.check_sinks(e, full, method, owner, args, kwargs, env)
-        return self._source_call(e, full, method) or self._library_call(e, full, method, owner, args, kwargs, env)
+        return self._source_call(e, full, method, owner) or self._library_call(e, full, method, owner, args, kwargs, env)
 
     def _library_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                       kwargs: dict[str | None, Value], env: Env) -> Value:
         """A call outside the project: what its result still carries of the arguments."""
+        indirizzo = self._su_indirizzi(e, full, method, owner, args)
+        if indirizzo is not None:
+            return indirizzo
         if full in CLEAN_CALLS or method in CLEAN_METHODS or (not method and full in SCALARS):
             return Value()
         framework = self._framework_call(e, full, method, owner, args, kwargs)
@@ -1279,15 +1353,157 @@ class Walker:
         shaped = self._container_call(e, full, method, owner, args, kwargs)
         if shaped is not None:
             return shaped
+        if full in op.ESPRESSIONI and len(args) > 1:   # il risultato viene dal testo, non dal modello
+            args = args[1:]
+        composto = self._testo_composto(e, full, method, args, kwargs, env)
+        if composto is not None:
+            return composto
         out = join(a.plain() for a in (owner, *args, *kwargs.values()))
-        if method == "format" and isinstance(e.func, ast.Attribute):
-            out = self.composed(out, re.sub(r"\{[^}]*\}", " x ", _leading_text(e.func.value)))
-        return out.cleaned(PARTIAL_CALLS[full]) if full in PARTIAL_CALLS else out
+        out.html = out.html and (method in op.METODI_TESTO or full in op.FUNZIONI_TESTO)
+        return self._protetto(e, full, method, args, out)
+
+    def _su_indirizzi(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value]) -> Value | None:
+        """urlsplit(url), host.lower(), socket.gethostbyname(host): di quale indirizzo parla il risultato."""
+        if full in op.LEGGONO_INDIRIZZI and args:
+            if args[0].parte is not None:
+                return args[0]
+            dove = luogo(e.args[0]) if e.args else None
+            if dove is not None:
+                self.nodi.setdefault(dove, e.args[0])
+            return Value(args[0].labels, parte=Parte("indirizzo", ((dove, frozenset(args[0].labels)),) if dove else ()))
+        if full in op.CERCANO_IP and args:
+            parte = args[0].parte
+            if parte is None:
+                dove = luogo(e.args[0]) if e.args else None
+                parte = Parte("ip", ((dove, frozenset(args[0].labels)),) if dove else ())
+            return Value(parte=Parte("ip", parte.di))
+        if owner.parte is not None and method in ("lower", "upper", "strip", "rstrip", "lstrip", "casefold", "removeprefix",
+                                                  "split", "rsplit", "partition", "encode", "decode"):
+            return Value(owner.labels, parte=owner.parte)
+        if full == "str" and args and args[0].parte is not None:
+            return args[0]
+        return None
+
+    def _testo_composto(self, e: ast.Call, full: str, method: str, args: list[Value], kwargs: dict[str | None, Value],
+                        env: Env) -> Value | None:
+        """Un modello scritto nel codice riempito con i dati: `.format(x)`, `.replace("{{nome}}", x)`, `"".join([...])`."""
+        if not isinstance(e.func, ast.Attribute):
+            return None
+        if method == "join" and len(e.args) == 1 and isinstance(e.args[0], (ast.List, ast.Tuple)) and not full.startswith("os."):
+            unione = self.testo_di(e.func.value)
+            if unione is not None:
+                pezzi: list[str | Value] = []
+                for x in e.args[0].elts:
+                    pezzi += [*([unione] if pezzi else []), *self.pezzi(x, env)]
+                return self.composto(pezzi, e)
+        if method not in ("format", "replace"):
+            return None
+        modello = self._modello(e.func.value)
+        if modello is None:
+            return None
+        if _call_name(e.func.value) == "Markup" if isinstance(e.func.value, ast.Call) else False:
+            return join(a.plain() for a in (*args, *kwargs.values())).cleaned({"html"})   # Markup("<b>{}</b>").format(x)
+        if method == "format":
+            campi = self._pezzi_format(modello, args, kwargs)
+            return None if campi is None else self.composto(campi, e)
+        segno = self.testo_di(e.args[0]) if len(e.args) == 2 else None
+        if not segno or segno not in modello:
+            return None
+        dentro = self.eval(e.func.value, env)    # le sostituzioni gia' fatte
+        messo = self.composto([modello[:modello.index(segno)], args[1]], e)
+        out = join([dentro.plain(), messo])
+        out.html = out.html or bool(TAG.search(modello))
+        return out
+
+    def _modello(self, e: ast.expr) -> str | None:
+        """Il testo scritto nel codice da cui parte una fila di sostituzioni."""
+        while isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "replace":
+            e = e.func.value
+        if isinstance(e, ast.Call) and _call_name(e) in ("Markup", "dedent") and e.args:
+            e = e.args[0]
+        return self.testo_di(e)
+
+    def _protetto(self, e: ast.Call, full: str, method: str, args: list[Value], out: Value) -> Value:
+        """Le prove che una funzione di libreria aggiunge (escape, basename, resolve) o toglie (le decodifiche)."""
+        qui, riga = self.mod.path, e.lineno
+        if full in PARTIAL_CALLS:
+            vale = set(PARTIAL_CALLS[full])
+            if full in SHELL_PROTETTI:
+                vale.add(QUOTATO)
+            if full == "urllib.parse.quote" and (self.testo_di(e.args[1]) if len(e.args) > 1 else self.testo_di(op.parola(e, "safe"))) == "":
+                vale.add("path")
+            prove = protezione(full.split(".")[-1] + "()", vale, qui, riga)
+            return out.prove(lambda c: unite(c, prove))
+        if full in op.DECODIFICANO:
+            return out.prove(lambda c: decodificato(c, qui, riga))
+        if method in ("resolve", "absolute") or full in ("os.path.realpath", "os.path.abspath", "os.path.normpath"):
+            return out.prove(risolto)
+        if full in op.PAGINE_PROTETTE:
+            return replace(out.cleaned({"html"}), html=False)
+        if (method == "replace" and len(e.args) == 2) or (method == "translate" and len(e.args) == 1):
+            prove = NIENTE
+            for via, nuovo in self._sostituzioni(e, method):
+                prove = unite(prove, sostituito(via, nuovo, qui, riga))
+            return out.prove(lambda c: unite(c, prove)) if prove else out
+        if full == "re.sub" and len(e.args) >= 3 and self.testo_di(e.args[1]) == "":
+            return out.prove(lambda c: c | {debole("tolto-un-pezzo", qui, riga)})
+        return out
+
+    def _sostituzioni(self, e: ast.Call, method: str) -> list[tuple[str | None, str | None]]:
+        """Le coppie (testo tolto, testo messo) di `x.replace(a, b)`, `x.translate(TABELLA)` e di
+        `for a, b in TABELLA.items(): x = x.replace(a, b)`."""
+        if method == "translate":
+            tabella, mod = self.valore_di(e.args[0])
+            if isinstance(tabella, ast.Call) and _call_name(tabella) == "maketrans" and len(tabella.args) == 1:
+                tabella, mod = self.valore_di(tabella.args[0], mod)
+            return self._coppie(tabella, mod)
+        a, b = e.args
+        if isinstance(a, ast.Name) and isinstance(b, ast.Name) and self.fn is not None:
+            for n in ast.walk(self.fn.node):
+                if isinstance(n, ast.For) and isinstance(n.target, ast.Tuple) and [_dotted(x) for x in n.target.elts] == [a.id, b.id]:
+                    giro = n.iter.func.value if isinstance(n.iter, ast.Call) and isinstance(n.iter.func, ast.Attribute) else n.iter
+                    return self._coppie(*self.valore_di(giro))
+        return self._coppie_del_ciclo(a, b) or [(self.testo_di(a), self.testo_di(b))]
+
+    def _coppie_del_ciclo(self, a: ast.expr, b: ast.expr) -> list[tuple[str | None, str | None]]:
+        """`for c in "<>&": x = x.replace(c, f"\\u{ord(c):04x}")`: per ogni segno scritto nel codice, cio' che lo sostituisce."""
+        if not isinstance(a, ast.Name) or self.fn is None or a.id in self.fissi:
+            return []
+        for n in ast.walk(self.fn.node):
+            if isinstance(n, ast.For) and _dotted(n.target) == a.id:
+                segni = self.testi_di(n.iter) or []
+                if len(segni) == 1 and self.testo_di(n.iter) is not None:
+                    segni = list(segni[0])
+                tabella, mod = self.valore_di(b.value) if isinstance(b, ast.Subscript) and _dotted(b.slice) == a.id else (None, self.mod)
+                if isinstance(tabella, ast.Dict):   # for c in TABELLA: x = x.replace(c, TABELLA[c])
+                    return self._coppie(tabella, mod)
+                fuori: list[tuple[str | None, str | None]] = []
+                for segno in segni[:64]:
+                    self.fissi[a.id] = segno
+                    fuori.append((segno, self.testo_di(b)))
+                    del self.fissi[a.id]
+                return fuori
+        return []
+
+    def _coppie(self, tabella: ast.expr, mod: Module) -> list[tuple[str | None, str | None]]:
+        if isinstance(tabella, ast.Dict):
+            voci = [(k, v) for k, v in zip(tabella.keys, tabella.values, strict=True) if k is not None]
+        else:
+            voci = [(x.elts[0], x.elts[1]) for x in getattr(tabella, "elts", []) if isinstance(x, ast.Tuple) and len(x.elts) == 2]
+        fuori = []
+        for k, v in voci:
+            codice = k.value if isinstance(k, ast.Constant) and isinstance(k.value, int) else None
+            via = chr(codice) if codice is not None and 0 <= codice < 0x110000 else self.testo_di(k, mod)
+            fuori.append((via, "" if isinstance(v, ast.Constant) and v.value is None else self.testo_di(v, mod)))
+        return fuori
 
     def _framework_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                         kwargs: dict[str | None, Value]) -> Value | None:
         """Results of ORMs and validators: rows read from the database, queries with bound parameters, models
         whose fields were checked."""
+        oggetto = self._oggetto_di_libreria(e, full, method, owner, args, kwargs)
+        if oggetto is not None:
+            return oggetto
         statement = _sqlalchemy(e, full, method, owner, args)
         if statement is not None:
             return statement
@@ -1296,6 +1512,31 @@ class Walker:
         model = self.an.class_of(e.func.value, self.mod) if isinstance(e.func, ast.Attribute) else None
         if method in VALIDATE_METHODS and self.an.model(model) is not None:  # Model.model_validate(data)
             return replace(join(a.plain() for a in (*args, *kwargs.values())), cls=model)
+        return None
+
+    def _oggetto_di_libreria(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                             kwargs: dict[str | None, Value]) -> Value | None:
+        """Client HTTP e ambienti dei modelli: oggetti che contano per cio' che si chiama su di loro."""
+        if full in op.CLIENTI:
+            segue = op.e_vero(op.parola(e, "follow_redirects"))
+            return Value(cls=op.CLIENTE_SENZA_RINVII if full.startswith("httpx") and not segue else op.CLIENTE)
+        if full in op.RECINTI:
+            return Value(cls=op.MODELLI_CHIUSI)
+        if full in op.AMBIENTI or full in ("jinja2.Template", "jinja2.environment.Template"):
+            escape = op.parola(e, "autoescape")
+            protetto = isinstance(escape, ast.Call) or op.e_vero(escape)
+            return Value(cls=op.MODELLI_SICURI) if protetto else None
+        if full.endswith("Jinja2Templates") or full in ("django.template.loader.get_template", "django.template.Template"):
+            return Value(cls=op.MODELLI_SICURI)
+        if owner.cls in (op.MODELLI_SICURI, op.MODELLI_CHIUSI):
+            if method in ("get_template", "from_string", "select_template"):
+                return Value(cls=owner.cls)
+            fuori = replace(join(a.plain() for a in (*args, *kwargs.values())), html=False)
+            return fuori.cleaned({"html"}) if owner.cls == op.MODELLI_SICURI else fuori
+        if full in ("io.BytesIO", "io.StringIO"):
+            return replace(args[0].plain(), cls=op.IN_MEMORIA) if args else None
+        if owner.cls in (op.CARICATO, op.IN_MEMORIA):    # file.read(): il contenuto, non piu' il file
+            return Value(owner.labels)
         return None
 
     def _project_call(self, e: ast.Call, full: str | None, method: str, owner: Value, args: list[Value],
@@ -1316,6 +1557,12 @@ class Walker:
     def _construct(self, e: ast.Call, cls: str, args: list[Value], kwargs: dict[str | None, Value]) -> Value:
         init = self.an.method(cls, "__init__")
         made = Value(cls=cls)
+        if args and self.an.basi_esterne(cls) & {"pickle.Unpickler", "_pickle.Unpickler", "dill.Unpickler"}:
+            giudizio = op.elenco_di_classi(self.an.classes[cls])
+            if giudizio != "elenco":
+                nota = {debole("nome-di-classe", self.mod.path, e.lineno)} if giudizio == "modulo" else set()
+                self.arriva("deserialization", args[0].prove(lambda c: c | nota), e)
+            return made
         if init:
             self.apply(init, e, [made, *args], kwargs)
             return made
@@ -1329,14 +1576,28 @@ class Walker:
             cls = bases[0] if bases else None
             owner = Value(cls=self.fn.cls)
         fn = self.an.method(cls, method)
+        nome = _dotted(func) or ""
+        if not fn and not cls and nome.split(".")[0] not in self.mod.imports \
+                and self.resolve(func, {}) in (None, nome, f"{self.mod.name}.{nome}"):
+            fn = self.an.metodo_unico(method, self.mod)
+            if fn and (len(args) > len(fn.params) - 1 or _decorated(fn.node, "property") or not any(a.labels for a in (*args, *kwargs.values()))):
+                return None
         if not fn:
             return None
         return self.apply(fn, e, args if _decorated(fn.node, "staticmethod") else [owner, *args], kwargs)
 
-    def _source_call(self, e: ast.Call, full: str, method: str) -> Value | None:
+    def _source_call(self, e: ast.Call, full: str, method: str, owner: Value) -> Value | None:
         """Calls whose result comes from outside: the network, the user, the environment."""
         if NET_CALLS.fullmatch(full):
             return self.source("net", M_("risposta di rete ({codice})", codice=full), e)
+        if method and isinstance(e.func, ast.Attribute):
+            testo = _dotted(e.func.value) or ""
+            if method in op.METODI_RICHIESTA and (testo.split(".")[-1] == "request" or owner.cls == op.RICHIESTA):
+                return self.source("web", M_("richiesta web ({codice})", codice=f"{testo}.{method}()"), e)
+            if method in op.METODI_TORNADO and self.an.basi_esterne(owner.cls) & op.BASI_TORNADO:
+                return self.source("web", M_("richiesta web ({codice})", codice=f"{testo}.{method}()"), e)
+            if owner.cls in (op.CLIENTE, op.CLIENTE_SENZA_RINVII) and method in op.METODI_CLIENTE:
+                return self.source("net", M_("risposta di rete ({codice})", codice=f"{testo}.{method}"), e)
         if method in RECEIVE:
             return self.source("net", M_("dati ricevuti dalla rete"), e)
         if full in LOCAL_CALLS:
@@ -1356,7 +1617,11 @@ class Walker:
                         kwargs: dict[str | None, Value]) -> Value | None:
         """Methods and builtins that move values between containers without changing them."""
         if method in ("get", "pop", "setdefault") and args:  # the key chooses, it is not in the result
+            if (_dotted(op.parola(e, "type")) or "") in SCALARS:    # request.args.get("pagina", type=int)
+                return Value()
             key = _key(e.args[0]) if e.args else None
+            if owner.cls == op.CARICATI:
+                return Value(owner.labels, op.CARICATO)
             stored = _field(owner, key) if key is not None else Value(owner.labels, sql=owner.sql)
             return join([stored, *(a.plain() for a in args[1:])])
         if owner.keys and method in ("items", "keys", "values"):
@@ -1370,10 +1635,11 @@ class Walker:
         self.reads.add(("function", fn.qual))
         bound = _bind(fn, e, args, kwargs)
         step = (self.mod.path, e.lineno, M_("passa a {nome}()", nome=fn.node.name))
-        for (param, kind, path, line), tail in fn.summary.sinks.items():
+        for (param, kind, path, line), (tail, deboli) in fn.summary.sinks.items():
             for o, (clean, trace) in (b.labels.items() if (b := _bound(bound, param)) is not None else ()):
-                if kind not in clean:
-                    self.sink(o, kind, path, line, _cut((*trace, step, *tail)))
+                if kind not in unite(clean, deboli):
+                    self.usi.setdefault(o, []).append((kind, e.lineno))
+                    self.sink(o, kind, path, line, _cut((*trace, step, *tail)), note(clean) | deboli)
         self._apply_stores(fn, bound, step)
         ritorno = (self.mod.path, e.lineno, M_("restituito da {nome}()", nome=fn.node.name))
         out = self.returned(fn.summary.returns, bound, step, ritorno)
@@ -1385,10 +1651,10 @@ class Walker:
         for (param, cls, attr), safe in fn.summary.stores.items():
             for o, (clean, trace) in (b.labels.items() if (b := _bound(bound, param)) is not None else ()):
                 if isinstance(o, Source):
-                    self.an.merge_into(self.an.attrs, (cls, attr), Value({o: (clean | safe, _cut((*trace, step)))}))
+                    self.an.merge_into(self.an.attrs, (cls, attr), Value({o: (unite(clean, safe), _cut((*trace, step)))}))
                 else:
-                    key = (o.name, cls, attr)
-                    self.summary.stores[key] = self.summary.stores.get(key, ALL) & (clean | safe)
+                    key, ora = (o.name, cls, attr), unite(clean, safe)
+                    self.summary.stores[key] = comuni(self.summary.stores[key], ora) if key in self.summary.stores else ora
 
     def returned(self, v: Value, bound: dict[str, Value], step: Step, back: Step) -> Value:
         """A returned value, with the parameters replaced by what was passed."""
@@ -1397,28 +1663,121 @@ class Walker:
             if isinstance(o, Source):
                 parts.append(Value({o: (clean, _cut((*trace, back)))}))
             elif (b := _bound(bound, o.name)) is not None:
-                parts.append(Value({x: (c | clean, _cut((*t, step))) for x, (c, t) in b.labels.items()}))
+                parts.append(Value({x: (unite(c, clean), _cut((*t, step))) for x, (c, t) in b.labels.items()}))
         return Value(join(parts).labels, v.cls, v.sql,
                      tuple(self.returned(x, bound, step, back) for x in v.items) if v.items else None,
                      self.returned(v.keys, bound, step, back) if v.keys else None,
-                     {k: self.returned(x, bound, step, back) for k, x in v.fields.items()} if v.fields else None)
+                     {k: self.returned(x, bound, step, back) for k, x in v.fields.items()} if v.fields else None, v.html)
 
-    def sink(self, origin: Origin, kind: str, path: str, line: int, trace: tuple[Step, ...]) -> None:
+    def sink(self, origin: Origin, kind: str, path: str, line: int, trace: tuple[Step, ...], deboli: frozenset) -> None:
         if isinstance(origin, Source):
-            self.an.report(origin, kind, path, line, trace)
+            self.an.report(origin, kind, path, line, trace, deboli)
         else:
-            self.summary.sinks.setdefault((origin.name, kind, path, line), trace)
+            self.summary.sinks.setdefault((origin.name, kind, path, line), (trace, deboli))
+
+    def arriva(self, kind: str, value: Value, dove: ast.expr | ast.stmt) -> None:
+        """Il dato arriva a un'operazione pericolosa."""
+        for o, (clean, trace) in value.labels.items():
+            if kind not in clean:
+                self.usi.setdefault(o, []).append((kind, dove.lineno))
+                self.sink(o, kind, self.mod.path, dove.lineno, trace, note(clean))
 
     def check_sinks(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                     kwargs: dict[str | None, Value], env: Env) -> None:
         first = args[0] if args else next(iter(kwargs.values()), Value())
         found = _sink_of(e, full, method, owner, args, kwargs, first)
+        found = self._altri_pozzi(e, full, method, owner, args, kwargs) or found
         if found is None:
             return
         kind, value = found
-        for o, (clean, trace) in value.labels.items():
-            if kind not in clean:
-                self.sink(o, kind, self.mod.path, e.lineno, trace)
+        if kind == "url" and any(PUBBLICO in c for c, _ in value.labels.values()) and op.non_segue_i_rinvii(e, full, owner.cls):
+            value = value.prove(lambda c: c | {"url"} if PUBBLICO in c else c)
+        if kind == "code" and len(e.args) > 1 and "__builtins__" in ast.unparse(e.args[1]):
+            value = value.prove(lambda c: c | {debole("senza-builtins", self.mod.path, e.lineno)})
+        self.arriva(kind, value, e)
+
+    def _altri_pozzi(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                     kwargs: dict[str | None, Value]) -> tuple[str, Value] | None:
+        """Le operazioni pericolose di altre librerie (flow_operazioni)."""
+        rete = op.pozzo_di_rete(e, full, method, owner, args, kwargs)
+        if rete is not None:
+            return "url", rete
+        if method in op.SQL_ALTRI and args and args[0].sql:
+            return "sql", args[0]
+        if method in ("rename", "replace") and len(args) == 1 and not kwargs and isinstance(e.func, ast.Attribute) \
+                and self._sembra_percorso(e.func.value):
+            return "path", join([owner.plain(), args[0].plain()])
+        if owner.cls and self.an.basi_esterne(owner.cls) & op.BASI_TORNADO:
+            if method == "redirect" and args:
+                return "redirect", args[0]
+            if method in ("write", "finish") and args and args[0].fields is None and self._scrive_html():
+                return "html", args[0]
+        return (self._formato_o_formula(e, full, method, args, kwargs)
+                or op.pozzo_di_codice(e, full, method, owner, args, kwargs) or op.pozzo_di_file(e, full, method, owner, args, kwargs)
+                or op.pozzo_web(e, full, method, args, kwargs))
+
+    def _formato_o_formula(self, e: ast.Call, full: str, method: str, args: list[Value],
+                           kwargs: dict[str | None, Value]) -> tuple[str, Value] | None:
+        """yaml.load con una classe che costruisce oggetti; le formule di pandas, che sono codice."""
+        if full in op.YAML_LETTI:
+            sicuro = op.yaml_sicuro(e, self.an, self.mod)
+            return None if sicuro else ("deserialization", args[0] if args else kwargs.get("stream", Value()))
+        if full == "pandas.eval" or (method in ("query", "eval") and isinstance(e.func, ast.Attribute)
+                                     and self._e_tabella(e.func.value, self.mod, set())):
+            return "code", args[0] if args else kwargs.get("expr", Value())
+        return None
+
+    def _e_tabella(self, e: ast.expr, mod: Module, visti: set[str]) -> bool:
+        """Una tabella di pandas: lo dicono il tipo scritto nel codice, `pd.read_csv(...)`, la funzione che la
+        restituisce o il nome (`df`), in un file che usa pandas."""
+        if isinstance(e, ast.Subscript) or (isinstance(e, ast.Attribute) and e.attr in ("loc", "iloc")):
+            return self._e_tabella(e.value, mod, visti)
+        if isinstance(e, ast.Call):
+            nome = self.an.nome_pieno(e.func, mod)
+            if nome.split(".")[0] in op.CON_TABELLE:
+                return True
+            fn = self.an.functions.get(nome)
+            if fn is not None:
+                return self._tipo_tabella(fn.node.returns, fn.module)
+            return isinstance(e.func, ast.Attribute) and self._e_tabella(e.func.value, mod, visti)
+        nome = _dotted(e) or ""
+        if not nome or nome in visti:
+            return False
+        visti.add(nome)
+        if any(v.split(".")[0] in op.CON_TABELLE for v in mod.imports.values()) and op.NOMI_TABELLA.fullmatch(nome.rpartition(".")[2]):
+            return True
+        if isinstance(e, ast.Name):
+            a = self.fn.node.args if self.fn is not None and mod is self.mod else None
+            if a is not None and any(x.arg == nome and self._tipo_tabella(x.annotation, mod) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs)):
+                return True
+            valori, dove = self.valori_di(nome, mod)
+        else:
+            valori, dove = self._campi_di_self(nome), mod
+        return any(v is not None and self._e_tabella(v, dove, visti) for v in valori)
+
+    def _campi_di_self(self, nome: str) -> list[ast.expr | None]:
+        """Cio' che i metodi della classe mettono in `self.x`."""
+        cls = self.an.classes.get(self.fn.cls or "") if self.fn is not None else None
+        nodo = cls.node if cls is not None and nome.startswith("self.") else None
+        return [n.value for n in ast.walk(nodo) if isinstance(n, ast.Assign) and any(_dotted(t) == nome for t in n.targets)] if nodo else []
+
+    def _tipo_tabella(self, annotazione: ast.expr | None, mod: Module) -> bool:
+        annotazione = _unquoted(annotazione)
+        return annotazione is not None and any(self.an.nome_pieno(n, mod) in op.TIPI_TABELLA for n in ast.walk(annotazione)
+                                               if isinstance(n, (ast.Name, ast.Attribute)))
+
+    def _sembra_percorso(self, e: ast.expr) -> bool:
+        """`Path(x)`, `BASE / x`: rename() e replace() li hanno anche le tabelle e i testi."""
+        e, _ = self.valore_di(e)
+        if isinstance(e, ast.Call):
+            return _call_name(e) in ("Path", "PurePath", "resolve", "joinpath", "with_suffix", "with_name", "absolute", "expanduser")
+        return isinstance(e, ast.BinOp) and isinstance(e.op, ast.Div)
+
+    def _scrive_html(self) -> bool:
+        """In Tornado un testo scritto nella risposta e' HTML, se la classe non dichiara un altro tipo."""
+        cls = self.an.classes.get(self.fn.cls or "") if self.fn else None
+        testate = [n for n in ast.walk(cls.node) if isinstance(n, ast.Call) and _call_name(n) == "set_header"] if cls and cls.node else []
+        return not any(re.search(r"json|text/plain|csv|octet|pdf|image", ast.unparse(n)) for n in testate)
 
 
 EXITS = ("sys.exit", "exit", "quit", "os._exit")
@@ -1438,7 +1797,7 @@ _STATEMENTS = {
 _EXPRESSIONS = {
     ast.Lambda: Walker._e_nothing, ast.Constant: Walker._e_constant, ast.Name: Walker.name,
     ast.Attribute: Walker.attribute, ast.Call: Walker.call, ast.JoinedStr: Walker._e_joined,
-    ast.BinOp: Walker._e_binop, ast.Compare: Walker._e_test, ast.UnaryOp: Walker._e_test,
+    ast.BinOp: Walker._e_binop, ast.BoolOp: Walker._e_boolop, ast.Compare: Walker._e_test, ast.UnaryOp: Walker._e_test,
     ast.IfExp: Walker._e_ifexp, ast.NamedExpr: Walker._e_named, ast.Subscript: Walker._e_subscript,
     ast.Tuple: Walker._e_tuple, ast.List: Walker._e_collection, ast.Set: Walker._e_collection,
     ast.Dict: Walker._e_dict, ast.ListComp: Walker._e_comprehension, ast.SetComp: Walker._e_comprehension,
@@ -1448,8 +1807,10 @@ _EXPRESSIONS = {
 }
 
 
-def _decorated(node, name: str) -> bool:
-    return any(_dotted(d) == name for d in node.decorator_list)
+def _numeri(strada: str) -> frozenset:
+    """I parametri di "/ordini/<int:numero>" che sono numeri (in Bottle il tipo sta dopo: <numero:int>)."""
+    coppie = re.findall(r"<(?:int|float|uuid):(\w+)>|<(\w+):(?:int|float|uuid)>", strada)
+    return frozenset(a or b for a, b in coppie)
 
 
 def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None, Value]) -> dict[str, Value]:
@@ -1457,6 +1818,7 @@ def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None,
     a = fn.node.args
     names = [x.arg for x in (*a.posonlyargs, *a.args)]
     bound: dict[str, Value] = {}
+    resto: dict[str, Value] = {}
 
     def add(targets: list[str], v: Value) -> None:
         for t in targets:
@@ -1470,9 +1832,17 @@ def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None,
         add(targets or ([a.vararg.arg] if a.vararg else []), v)
     for k, v in kwargs.items():
         if k is None:
-            add([p for p in fn.params if p not in bound], v)
-        else:
-            add([k] if k in fn.params else [a.kwarg.arg] if a.kwarg else [], v)
+            for p in [p for p in fn.params if p not in bound and p not in kwargs]:   # lo stesso nome due volte non puo' arrivare
+                add([p], _field(v, p))
+            add([a.kwarg.arg] if a.kwarg else [], v)
+        elif k in fn.params:
+            add([k], v)
+        elif a.kwarg:
+            resto[k] = v
+    if resto and a.kwarg:   # i nomi scritti nella chiamata: `**altro` non ne ha di piu', se non arriva anche un `**dati`
+        nome, chiuso = a.kwarg.arg, {} if None in kwargs else {ALTRI: Value()}
+        intero = join([bound.get(nome) or Value(), *resto.values()])
+        bound[nome] = replace(intero, cls=None, items=None, fields={**resto, **chiuso})
     return bound
 
 
@@ -1519,9 +1889,9 @@ def _exec_sink(e: ast.Call, full: str, method: str, first: Value) -> tuple[str, 
     """Operations that run the data: a shell, Python code, a deserialization."""
     if full in SHELL_ALWAYS or method == "exec_command":
         return "shell", first
-    if full in CODE or method == "from_string":
+    if full in CODE:
         return "code", first
-    if full in DESERIALIZE or (full == "yaml.load" and not _safe_loader(e)):
+    if full in DESERIALIZE:
         return "deserialization", first
     return None
 
@@ -1600,13 +1970,6 @@ def _pydantic_dataclass(d: ast.expr, mod: Module) -> bool:
     return name.endswith("dataclass") and "pydantic" in mod.imports.get(name.split(".")[0], "")
 
 
-def _letters(e: ast.Tuple | ast.List | ast.Set) -> str | None:
-    """`c in ("-", "_")`: the characters, if every element is one character."""
-    items = [x.value if isinstance(x, ast.Constant) else None for x in e.elts]
-    letters = [x for x in items if isinstance(x, str) and len(x) == 1]
-    return "".join(letters) if len(letters) == len(items) else None
-
-
 def _shell_call(e: ast.Call) -> bool:
     shell = next((k.value for k in e.keywords if k.arg == "shell"), None)
     return bool(isinstance(shell, ast.Constant) and shell.value or _runs_shell(e))
@@ -1616,135 +1979,11 @@ def _sql_object(e: ast.Call) -> bool:
     return bool(SQL_NAMES.search((_dotted(getattr(e.func, "value", None)) or "").split(".")[-1]))
 
 
-def _risolve(e: ast.Call) -> bool:
-    """realpath(p), abspath(p), normpath(p), p.resolve(), str(p.resolve())."""
-    while isinstance(e.func, ast.Name) and e.func.id == "str" and e.args and isinstance(e.args[0], ast.Call):
-        e = e.args[0]
-    return (_dotted(e.func) or "").split(".")[-1] in ("realpath", "abspath", "normpath", "resolve")
-
-
-def _is_constant(e: ast.expr) -> bool:
-    """A literal, a tuple of literals or an UPPER_CASE name."""
-    return isinstance(e, ast.Constant) or _constant_list(e) or (_dotted(e) or "x").split(".")[-1].isupper()
-
-
-def _cut(trace: tuple[Step, ...]) -> tuple[Step, ...]:
-    return trace if len(trace) <= MAX_TRACE else (*trace[:MAX_TRACE // 2], *trace[-MAX_TRACE // 2:])
-
-
-def _prefissi(arg: ast.expr) -> tuple[str, ...] | None:
-    """I prefissi di `x.startswith(...)` scritti nel codice: un testo o una tupla di testi."""
-    elementi = arg.elts if isinstance(arg, ast.Tuple) else [arg]
-    testi = tuple(e.value for e in elementi if isinstance(e, ast.Constant) and isinstance(e.value, str))
-    return testi if testi and len(testi) == len(elementi) else None
-
-
-def _redirect_da_prefissi(prefissi: tuple[str, ...] | None) -> tuple[frozenset, frozenset]:
-    """Cosa prova per un redirect `x.startswith(prefissi)` quando e' vero e quando e' falso."""
-    if not prefissi:
-        return frozenset(), frozenset()
-    falso = frozenset({"redirect-non-doppia"}) if "//" in prefissi else frozenset()
-    if all(re.match(r"/[^/\\]", p) or re.match(r"https?://[^/\s?#]+[/?#]", p) for p in prefissi):
-        return frozenset({"redirect"}), falso          # "/ordini/", "https://sito.it/": la destinazione e' fissata
-    if all(p.startswith("/") and not p.startswith("//") for p in prefissi):
-        return frozenset({"redirect-da-radice"}), falso  # "/" da solo: anche //altro-sito comincia cosi'
-    return frozenset(), falso
-
-
-def _apply(env: Env, valid: dict[str, frozenset]) -> Env:
-    out = dict(env)
-    for name, kinds in valid.items():
-        if name in out:
-            out[name] = out[name].cleaned(kinds)
-    return out
-
-
-def _checked(e: ast.expr) -> str | None:
-    """Variable a test talks about: `x`, `x.lower()`, `x.strip()`."""
-    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in ("lower", "upper", "strip"):
-        e = e.func.value
-    return e.id if isinstance(e, ast.Name) else None
-
-
-def anchored_chars(pattern: str) -> str | None:
-    """Characters a regular expression lets through when it covers the whole text (`^[a-z0-9_-]+$`): None if it is
-    not anchored at both ends or accepts any character (., \\S, [^...])."""
-    for first, last in (("^", "$"), ("\\A", "\\Z"), ("\\A", "\\z")):
-        if pattern.startswith(first) and pattern.endswith(last) and not pattern.endswith("\\" + last):
-            body = pattern[len(first):-len(last)]
-            break
-    else:
-        return None
-    chars: set[str] = set()
-    depth = i = 0
-    while i < len(body):
-        got, i, depth = _regex_atom(body, i, depth)
-        if got is None:
-            return None
-        chars |= got
-    return "".join(sorted(chars))
-
-
-def _regex_atom(body: str, i: int, depth: int) -> tuple[set[str] | None, int, int]:
-    """One piece of a regular expression: the characters it accepts (None: any or almost any), where the next
-    piece starts, how many groups are open."""
-    c = body[i]
-    if c == "[":
-        end = _class_end(body, i)
-        return (None if body.startswith("[^", i) else _chars_of(body[i:end + 1])), end + 1, depth
-    if c == "\\" and i + 1 < len(body):
-        return (None if body[i + 1] in "SWDpPbB" else _chars_of(body[i:i + 2])), i + 2, depth
-    if c == "{":
-        end = body.find("}", i)
-        return set(), (end + 1 if end > 0 else len(body)), depth
-    if c in "()":
-        return set(), i + (3 if body.startswith("(?:", i) else 1), depth + (1 if c == "(" else -1)
-    if c == "|":
-        return (None if depth == 0 else set()), i + 1, depth  # ^a|b$ anchors only one side of each alternative
-    if c in "?*+":
-        return set(), i + 1, depth
-    return (None if c == "." else {c}), i + 1, depth
-
-
-def _class_end(body: str, i: int) -> int:
-    """Where the character class opened at `i` closes (`[]a]` and `[a\\]]` included)."""
-    end = i + 1
-    while end < len(body) and (body[end] != "]" or end == i + 1):
-        end += 2 if body[end] == "\\" else 1
-    return end
-
-
-def _unquoted(node: ast.expr | None) -> ast.expr | None:
-    """An annotation written as text ("Model") read as code."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        try:
-            return ast.parse(node.value, mode="eval").body
-        except (SyntaxError, ValueError):
-            return None
-    return node
-
-
-def _chars_of(atom: str) -> set[str] | None:
-    try:
-        rx = re.compile(atom)
-    except re.error:
-        return None
-    return {c for c in map(chr, range(32, 127)) if rx.fullmatch(c)}
-
-
 def _all_of(found: list[frozenset | None]) -> frozenset | None:
     """Operations safe for every alternative of a type (Optional[X], X | Y, list[X])."""
     if not found or any(k is None for k in found):
         return None
     return frozenset.intersection(*found)  # type: ignore[arg-type]
-
-
-def _is_none_type(e: ast.expr) -> bool:
-    return (isinstance(e, ast.Constant) and e.value is None) or _dotted(e) in ("None", "NoneType")
-
-
-def _call_name(e: ast.Call) -> str:
-    return (_dotted(e.func) or "").split(".")[-1]
 
 
 def _injected(a: ast.arg) -> bool:
@@ -1765,57 +2004,6 @@ def _validated_fields(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
     return out
 
 
-def _testo_html(e: ast.expr) -> bool:
-    """Un testo costruito li' con un pezzo di HTML: f"<h1>{x}</h1>", "<b>" + x, "<p>%s</p>" % x, "<p>{}".format(x)."""
-    if isinstance(e, ast.Tuple) and e.elts:  # return pagina, 200
-        return _testo_html(e.elts[0])
-    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "format":
-        e = e.func.value
-    if not isinstance(e, (ast.JoinedStr, ast.BinOp, ast.Constant)):
-        return False
-    return any(isinstance(c, ast.Constant) and isinstance(c.value, str) and re.search(r"<[a-zA-Z/!]", c.value)
-               for c in ast.walk(e))
-
-
-def _safe_with(chars: str) -> frozenset:
-    """Operations that are safe for a text made of letters, digits and these characters."""
-    extra = {c for c in chars if not c.isalnum()}
-    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | (
-        frozenset() if extra & set("/\\:") else frozenset({"path"}))
-
-
-def _left_by_sub(pattern: ast.expr, new: ast.expr) -> str | None:
-    """Symbols that survive `re.sub("[^a-z]", "_", text)`; None if the pattern is not a set of characters."""
-    if not (isinstance(pattern, ast.Constant) and isinstance(new, ast.Constant)
-            and isinstance(pattern.value, str) and isinstance(new.value, str) and "\\" not in new.value
-            and ONE_CHAR.fullmatch(pattern.value)):
-        return None
-    try:
-        rx = re.compile(pattern.value)
-    except re.error:
-        return None
-    return new.value + "".join(c for c in map(chr, range(128)) if not c.isalnum() and not rx.search(c))
-
-
-def _constant_list(e: ast.expr) -> bool:
-    return isinstance(e, (ast.Tuple, ast.List, ast.Set)) and all(isinstance(x, ast.Constant) for x in e.elts)
-
-
-def _is_none(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) and e.value in (None, "", 0)
-
-
-def _leading_text(e: ast.expr) -> str:
-    """Constant text at the start of a composed string."""
-    if isinstance(e, ast.Constant) and isinstance(e.value, str):
-        return e.value
-    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
-        return _leading_text(e.left)
-    if isinstance(e, ast.JoinedStr):
-        return "".join(str(x.value) if isinstance(x, ast.Constant) else " x " for x in e.values)
-    return ""
-
-
 def _runs_shell(e: ast.Call) -> bool:
     """["bash", "-c", text] or ["cmd", "/c", text]: a shell even without shell=True."""
     if not (e.args and isinstance(e.args[0], (ast.List, ast.Tuple))):
@@ -1825,24 +2013,20 @@ def _runs_shell(e: ast.Call) -> bool:
             and any(w in ("-c", "/c", "-command", "/k") for w in words[1:]))
 
 
-def _safe_loader(e: ast.Call) -> bool:
-    loaders = [k.value for k in e.keywords if k.arg == "Loader"] + e.args[1:2]
-    return any("Safe" in (_dotted(x) or "") or "Base" in (_dotted(x) or "") for x in loaders)
-
-
 def analyze(sources: dict[str, str], solo_qui=None) -> tuple[list[Finding], Analysis]:
     """`solo_qui(file)`: perche' le richieste web che entrano da quel file arrivano solo da questo computer (un testo
     per la nota), o None. Con un motivo il risultato scende di un livello (vedi ascolto.py)."""
     an = Analysis(sources)
     an.run()
     out = []
-    for (kind, path, line), (origin, trace) in sorted(an.hits.items()):
-        steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace, (path, line, M_("usati qui"))]
+    for (kind, path, line), (origin, trace, deboli) in sorted(an.hits.items(), key=lambda x: x[0]):
+        dopo = an.dopo.get((kind, path, line))
+        testo, steps = racconto((kind, path, line), origin, trace, [*deboli, *([dopo] if dopo else [])], MESSAGE[kind])
         files = {p for p, _, _ in steps}
         # The message has no line numbers of its own: they are in the trace.
         f = Finding(
             tool="flow", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who], category=Category.SECURITY,
-            message=M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), path=path, line=line, cwe=[CWE[kind]],
+            message=testo, path=path, line=line, cwe=[CWE[kind], *(["CWE-94"] if kind == "template" else [])],
             confidence="high" if len(files) == 1 and not trace else "medium",
             trace=[list(s) for s in steps])
         if origin.who == "web" and solo_qui is not None and (motivo := solo_qui(origin.path)):
@@ -1860,14 +2044,14 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
         motivo = M_('il programma gira solo in locale ([contesto] esposto = "locale" in .tcv.toml): la richiesta web '
                     "arriva solo da questo computer")
         return lambda rel: motivo
-    if not any(re.search(r"uvicorn|gunicorn|hypercorn|waitress|aiohttp|\.run\(", t) for t in sources.values()) \
+    if not any(re.search(r"uvicorn|gunicorn|hypercorn|waitress|aiohttp|\.run\(|HTTPServer|TCPServer", t) for t in sources.values()) \
             and not any(PurePosixPath(f).name.lower().startswith(("dockerfile", "procfile")) for f in ctx.files):
         return None
     from tcv.tools.ascolto import Ascolti
     ascolti: list = []  # letti alla prima richiesta web trovata: cercare gli avvii dei server costa
     visti: dict[str, Testo | None] = {}
 
-    def motivo(rel: str):
+    def del_server(rel: str):
         if rel not in visti:
             if not ascolti:
                 ascolti.append(Ascolti(ctx.root, ctx.files, sources, ctx.is_test_path))
@@ -1877,7 +2061,7 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
                 "{dove}): dalla rete non si raggiunge", host=", ".join(dict.fromkeys(a.host for a in avvii)),
                 dove=", ".join(a.dove for a in avvii[:3]) + (f" (+{len(avvii) - 3})" if len(avvii) > 3 else ""))
         return visti[rel]
-    return motivo
+    return del_server
 
 
 # Gli import di un file letti senza analizzarlo (vicini(): costa poco anche su centinaia di file)

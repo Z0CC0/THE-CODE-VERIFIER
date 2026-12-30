@@ -9,8 +9,8 @@ from tcv.lingua import M_
 from tcv.prove.dominio import Motivo
 from tcv.prove.operazioni import INTERPRETI, Operazione
 from tcv.prove.traduci_js import ANONIMA
-from tcv.tools.flow import _dotted
-from tcv.tools.flow_js import (
+from tcv.tools.flow_base import _dotted
+from tcv.tools.flow_js_operazioni import (
     CODE_CALLS,
     FS_METHODS,
     FS_TWO,
@@ -135,7 +135,9 @@ def _path(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
         radice = _campo(opzioni, "root") if opzioni is not None else None
         if radice is not None:
             return Operazione(e, [radice], "path", Motivo(M_("{funzione} con root non esce dalla cartella indicata", funzione=metodo), "", 0), e.args[:1])
-        return Operazione(e, _primo(e), "path")
+        variabile = next((a for a in e.args[1:2] if isinstance(a, ast.Name)), None) if opzioni is None else None
+        detta = (variabile, "root", Motivo(M_("{funzione} con root non esce dalla cartella indicata", funzione=metodo), "", 0)) if variabile is not None else None
+        return Operazione(e, _primo(e), "path", coperti=e.args[1:2] if detta else (), opzione=detta)
     return None
 
 
@@ -210,4 +212,8 @@ def _code(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
     return None
 
 
-TIPI = {"shell": _shell, "external": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}
+def _regex(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
+    return Operazione(e, _primo(e), "regex") if isinstance(e, ast.Call) and nome == "RegExp" and e.args else None
+
+
+TIPI = {"regex": _regex, "shell": _shell, "external": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}

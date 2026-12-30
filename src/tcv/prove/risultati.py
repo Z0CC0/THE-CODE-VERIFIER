@@ -33,7 +33,7 @@ STRUMENTI = {"opengrep", "bandit", "ruff", "flow", "flow-js", "web"}
 _PER_CWE = {"CWE-89": "sql", "CWE-564": "sql", "CWE-78": "shell", "CWE-77": "shell", "CWE-88": "shell",
             "CWE-22": "path", "CWE-23": "path", "CWE-36": "path", "CWE-73": "path", "CWE-918": "url", "CWE-939": "url",
             "CWE-79": "html", "CWE-80": "html", "CWE-601": "redirect", "CWE-94": "code", "CWE-95": "code",
-            "CWE-502": "code", "CWE-96": "modello", "CWE-1336": "modello"}
+            "CWE-502": "code", "CWE-96": "modello", "CWE-1336": "modello", "CWE-1333": "regex"}
 # bandit e ruff danno allo stesso CWE pericoli diversi (eval e' CWE-78): si va per regola, e solo per queste.
 _PER_REGOLA = {"B608": "sql", "B602": "shell", "B604": "shell", "B605": "shell", "B609": "shell", "B310": "url",
                "B102": "code", "B307": "code", "B301": "code", "B506": "code", "B308": "html", "B703": "html"}
@@ -51,7 +51,7 @@ def tipo_di(f: Finding) -> str | None:
         return "ambiente"
     if re.search(r"(?:-|\.)(?:sqli|sql-string)$", f.rule_id):   # il CWE di queste regole non e' sempre quello delle query
         return "sql"
-    tipi = {_PER_CWE.get(c) for c in f.cwe}
+    tipi = {_PER_CWE.get(c) for c in f.cwe if c != "CWE-94" or "CWE-1336" not in f.cwe}   # un modello e' anche «codice»
     return next(iter(tipi)) if len(tipi) == 1 else None
 
 

@@ -12,11 +12,20 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import DAL_MODELLO, Motivo, Oggetto, Stato, motivi_sicuri, testi
+from tcv.prove.dominio import (
+    DAL_MODELLO,
+    Elenco,
+    Motivo,
+    Oggetto,
+    Stato,
+    motivi_sicuri,
+    testi,
+)
 from tcv.prove.firme import AMBIENTI
 from tcv.tools.flow import (
     CODE,
     DESERIALIZE,
+    DJANGO_RAWSQL,
     HTML_ALWAYS,
     HTML_DEFAULT,
     NET_CALLS,
@@ -25,14 +34,12 @@ from tcv.tools.flow import (
     SHELL_ALWAYS,
     SHELL_MAYBE,
     SQL_CALLS,
-    SQL_TEXT,
     SQLA_TEXT,
-    Module,
-    _dotted,
     _html_type,
     _runs_shell,
-    _safe_loader,
 )
+from tcv.tools.flow_base import SQL_TEXT, Module, _dotted
+from tcv.tools.flow_operazioni import MODELLI, YAML_LETTI, yaml_sicuro
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython, Regione
@@ -44,6 +51,8 @@ FILE_APERTI = {"open", "io.open", "os.open", "os.remove", "os.unlink", "flask.se
                "shutil.move", "os.rename", "os.replace", "os.stat", "os.path.getsize"}
 CARTELLE = {"shutil.rmtree", "os.rmdir", "os.makedirs", "os.mkdir", "os.listdir", "os.scandir", "os.walk", "os.removedirs"}
 DUE_FILE = {"shutil.copy", "shutil.copyfile", "shutil.move", "os.rename", "os.replace"}
+REGEX = {f"re.{x}" for x in ("compile", "search", "match", "fullmatch", "findall", "finditer", "split", "sub", "subn")}
+SCRIVONO = {f"{x}.{y}" for x in ("pickle", "cPickle", "marshal", "dill", "cloudpickle") for y in ("dump", "dumps")}
 METODI_CARTELLA = {"rmdir", "mkdir", "iterdir"}
 CLIENTI = re.compile(r"(?:^|\.)(?:session|client|http|https|sess|s|aclient|cliente|sessione|http_client)$", re.IGNORECASE)
 INTERPRETI = re.compile(r"(?i)^(?:.*[\\/])?(?:python[\d.]*|perl|ruby|node|php|ssh|env|sudo|xargs|find|awk|sed|eval|wsl)(?:\.exe)?$")
@@ -54,8 +63,9 @@ class Operazione:
     argomenti di cui parla)."""
 
     def __init__(self, nodo: ast.AST, da_provare: list[ast.expr], tipo: str, motivo: Motivo | None = None,
-                 coperti: Iterable[ast.expr] = ()):
+                 coperti: Iterable[ast.expr] = (), opzione: tuple[ast.expr, str, Motivo] | None = None):
         self.nodo, self.da_provare, self.tipo, self.motivo, self.coperti = nodo, da_provare, tipo, motivo, tuple(coperti)
+        self.opzione = opzione   # (la variabile con le opzioni, quella che mette al sicuro l'operazione, perche')
 
 
 def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Regione) -> tuple[Motivo, ...] | None:
@@ -91,6 +101,8 @@ def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
     if o.tipo in ("modello", "ambiente") and any(isinstance(a, Oggetto) and a.tipo == "pronto" for e in o.coperti
                                    for v in p.registro.get(id(e), ()) for a in v):
         return None   # un Markup(...) passa nel modello senza protezione
+    if o.opzione is not None and (con := _con_l_opzione(p, o.tipo, *o.opzione)) is not None:
+        return con
     out: list[Motivo] = [o.motivo] if o.motivo else []
     for e in o.da_provare:
         valori = p.registro.get(id(e))
@@ -105,6 +117,20 @@ def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
                 return None
             out += qui
     return tuple(dict.fromkeys(out))
+
+
+def _con_l_opzione(p: ProvePython, tipo: str, variabile: ast.expr, nome: str, motivo: Motivo) -> tuple[Motivo, ...] | None:
+    """`opzioni = { root: CARTELLA }` e poi `res.sendFile(nome, opzioni)`: l'opzione c'e' sempre, con un valore del codice."""
+    valori = p.registro.get(id(variabile))
+    out = [motivo]
+    for v in valori or ():
+        for a in v:
+            scelto = dict(a.campi).get(nome) if isinstance(a, Elenco) else None
+            qui = motivi_sicuri(tipo, scelto) if scelto else None
+            if qui is None:
+                return None
+            out += qui
+    return tuple(dict.fromkeys(out)) if valori else None
 
 
 def _modello_del_programma(a: Oggetto) -> bool:
@@ -280,9 +306,13 @@ def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list
             nome = (c.nome_pieno(n.func, Stato()) or "") if isinstance(n, ast.Call) else ""
             metodo = n.func.attr if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) else ""
             o = p.TIPI[tipo](n, nome, metodo) if tipo in p.TIPI and (isinstance(n, ast.Call) or p.lib.TESTO == "String") else None
+            if o is not None and isinstance(n, ast.Call) and nome in YAML_LETTI and yaml_sicuro(n, p.an, mod):
+                o = Operazione(n, [], o.tipo, Motivo(M_("la classe scelta legge solo dati semplici: numeri, testi, elenchi"), "", 0), [*n.args, *(k.value for k in n.keywords)])
             if o is not None:
                 if o.motivo:
                     o.motivo = Motivo(o.motivo.testo, mod.path, n.lineno)
+                if o.opzione:
+                    o.opzione = (*o.opzione[:2], Motivo(o.opzione[2].testo, mod.path, n.lineno))
                 out.append(o)
     return out
 
@@ -311,7 +341,7 @@ def _shell(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 def _sql(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    if nome in SQL_CALLS or nome in SQLA_TEXT or metodo in METODI_SQL:
+    if nome in SQL_CALLS or nome in SQLA_TEXT or nome in DJANGO_RAWSQL or metodo in METODI_SQL:
         return Operazione(e, _primo(e, "sql", "query", "statement", "operation", "text"), "sql") if e.args or e.keywords else None
     return None
 
@@ -348,6 +378,8 @@ def _redirect(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 def _modello(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     """Un modello Jinja scritto nel codice: i dati passano come variabili, e Flask li protegge."""
+    if nome in MODELLI and nome != "flask.render_template_string" or metodo == "from_string":
+        return Operazione(e, _primo(e, "source", "text", "template_string"), "modello")
     if nome != "flask.render_template_string":
         return None
     return Operazione(e, _primo(e, "source"), "modello", Motivo(DAL_MODELLO, "", 0),
@@ -371,11 +403,17 @@ def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    if nome in CODE or metodo == "from_string":
+    if nome in CODE or nome in MODELLI or metodo == "from_string":
         return Operazione(e, _primo(e), "code")
-    if nome in DESERIALIZE or (nome == "yaml.load" and not _safe_loader(e)):
+    if nome in DESERIALIZE or nome in YAML_LETTI:
         return Operazione(e, _primo(e), "deserialization")
+    if nome in SCRIVONO:
+        return Operazione(e, [], "deserialization", Motivo(M_("qui l'oggetto viene scritto, non riletto: eseguire codice puo' farlo solo chi lo rilegge"), "", 0))
     return None
+
+
+def _regex(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
+    return Operazione(e, _primo(e, "pattern"), "regex") if nome in REGEX else None
 
 
 def _ambiente(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
@@ -386,4 +424,4 @@ def _ambiente(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code,
-        "modello": _modello, "ambiente": _ambiente}
+        "modello": _modello, "ambiente": _ambiente, "regex": _regex}

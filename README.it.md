@@ -114,18 +114,21 @@ La gravita' dipende da chi controlla il dato:
 
 | Dove finisce | Richieste web, messaggi in chat | Risposte di rete | Utente, argomenti, ambiente |
 |---|---|---|---|
-| Comando di sistema, `eval`, pickle o YAML non sicuro | critica | alta | media |
+| Comando di sistema, `eval`, pickle o YAML non sicuro, testo di un modello (Jinja, Mako, Django, Tornado, Bottle) | critica | alta | media |
 | Testo di una query SQL | alta | alta | media |
 | Percorso di un file | alta | media | non segnalato |
 | Indirizzo da contattare | media | - | - |
 | Destinazione di un redirect (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | media | - | - |
 | Pagina HTML (`HTMLResponse`, `Markup`, `mark_safe`, `HttpResponse` e `make_response` senza un tipo diverso, testo HTML restituito da una route di Flask) | media | - | - |
+| Espressione regolare (`re.compile(q)`, `re.search(q, testo)`) | media | - | - |
 
 Una richiesta web verso un server che ascolta **solo su questo computer** pesa un livello in meno, con una nota che dice dove si avvia: tutti gli avvii che servono quel file devono ascoltare su `127.0.0.1`, `localhost` o `::1`. TCV legge `uvicorn.run` e `uvicorn.Config` (senza `host` e' 127.0.0.1), `app.run` di Flask, Quart e Sanic, le righe di comando `uvicorn modulo:app`, `gunicorn` e `hypercorn` (in script, `Dockerfile`, `Procfile`, `launch.json`, liste di argomenti in Python), e `[contesto] esposto = "locale"` di `.tcv.toml`. Se un avvio ascolta su `0.0.0.0`, se l'host non si legge (una variabile) o se l'avvio non si trova, la gravita' resta quella della tabella; `esposto = "internet"` la lascia sempre. Gli avvii nei collaudi non contano.
 
 Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`, `os.path.commonpath([base, p]) == base`; per i redirect `startswith("/")` insieme al rifiuto di `//` (da solo non basta: `//altro-sito` comincia con `/`), un prefisso che fissa la pagina (`startswith("/ordini/")`), `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
+
+Un controllo che c'e' ma non basta non ferma il percorso: il risultato dice qual e', a quale riga, perche' non basta e come si scrive quello giusto. Per esempio `replace("../", "")` (con `....//` torna `../`), `startswith(BASE)` senza la barra finale, `"esempio.it" in indirizzo`, un'espressione regolare senza `^` e `$`, l'elenco dei caratteri vietati prima di un comando.
 
 Il percorso si legge anche a parole, senza AI: e' la prima nota del risultato (e `tcv.percorsi.spiega(trace, regola)` da Python), per esempio «L'input arriva da una richiesta web (request.args) in src/app.py alla riga 10, passa a carica() alla riga 12 e finisce nel testo di una query SQL in src/db.py alla riga 41.» Funziona anche con i percorsi di Opengrep.
 
@@ -158,17 +161,19 @@ La gravita' dipende da chi controlla il dato:
 
 | Dove finisce | Richieste web | Pagina, messaggi tra finestre | Finestra di Electron (IPC) | Risposte di rete | Argomenti, ambiente |
 |---|---|---|---|---|---|
-| Comando di sistema (`exec`, `spawn` con la shell), codice (`eval`, `new Function`, `vm`) | critica | alta | alta | alta | media |
+| Comando di sistema (`exec`, `spawn` con la shell), codice (`eval`, `new Function`, `vm`), testo di un modello (EJS, Handlebars, Pug, Nunjucks), oggetti ricostruiti (`node-serialize`) | critica | alta | alta | alta | media |
 | `require`/`import` di un nome che arriva da fuori | critica | alta | alta | alta | - |
 | Testo di una query SQL (`query()`, `$queryRawUnsafe` di Prisma) | alta | alta | alta | alta | media |
+| Filtro di MongoDB che puo' essere un oggetto (`{"$ne": null}`) | alta | - | - | - | - |
 | Percorso di un file (`fs`, `path.join`, `res.sendFile`) | alta | media | media | media | - |
 | HTML della pagina (`innerHTML`, `dangerouslySetInnerHTML`, `res.send` di HTML) | alta | alta | - | media | - |
 | Programma esterno (`shell.openExternal`, `loadURL`, `open`) | alta | alta | alta | media | - |
 | Redirect | media | media | - | - | - |
 | Prototype pollution (`obj[a][b] = valore`, chiavi da fuori, senza un controllo di `__proto__`) | alta | media | media | media | - |
 | Indirizzo contattato dal server | media | - | - | - | - |
+| Espressione regolare (`new RegExp(q)`) | media | - | - | - | - |
 
-Non vengono segnalati: `execFile` e `spawn` senza shell, le query con i parametri a parte (`?`, `$1`) e `$queryRaw`/`$executeRaw` di Prisma scritti come template, le conversioni a numero, `path.basename`, i confronti con valori fissi o con elenchi (`includes`, `has`, `switch`), le espressioni regolari che coprono tutto il testo, `startsWith` con un prefisso fisso, i controlli di `new URL(x).protocol`/`hostname`, i dialoghi di Electron (`showOpenDialog`), e le funzioni del progetto che restituiscono `true` solo per i valori buoni (`if (!isSafePath(p)) return`).
+Non vengono segnalati: `execFile` e `spawn` senza shell, le query con i parametri a parte (`?`, `$1`) e `$queryRaw`/`$executeRaw` di Prisma scritti come template, le conversioni a numero, `path.basename`, i confronti con valori fissi o con elenchi (`includes`, `has`, `switch`), le espressioni regolari che coprono tutto il testo, `startsWith` con un prefisso fisso, i controlli di `new URL(x).protocol`/`hostname`, i dialoghi di Electron (`showOpenDialog`), e le funzioni del progetto che restituiscono `true` solo per i valori buoni (`if (!isSafePath(p)) return`). Un controllo che c'e' ma non basta viene detto nel risultato, come in `flow`. I tipi di TypeScript, `as` e `!` non controllano niente durante l'esecuzione: il percorso li attraversa.
 
 Si installa come eslint: `tcv setup --only flow-js` mette @babel/parser (versione fissata, senza eseguire script) in una cartella di TCV. Senza Node.js o senza il lettore lo strumento viene saltato con il motivo.
 
@@ -643,7 +648,7 @@ tcv regola --strumento zizmor           # le pagine di uno strumento; --cerca pi
 
 `tcv spiega` mette insieme, senza AI, cio' che si sa del risultato: cosa succede, il codice attorno (la riga segnata con `>`), il percorso dei dati a parole («l'input arriva da qui, passa di qui, finisce li'»), perche' e' un problema, come correggerlo con un esempio sbagliato e uno corretto, il verdetto della revisione e gli altri strumenti che lo segnalano. L'id e' quello del report (bastano i primi 8 caratteri; `tcv findings.list` li elenca).
 
-Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 746 pagine): tutte le regole interne di TCV, una pagina generica per gli strumenti aggiunti come plugin e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `rules.list`, `rules.read`, `findings.explain`. Ogni pagina ha il suo testo italiano e, accanto, quello inglese (`titolo_en`, `significa_en`, `perche_en`, `correggi_en`), mostrato con `--lang en`; in inglese anche i commenti e le righe di testo degli esempi sono tradotti (`src/tcv/regole/esempi.en.toml`, una riga per commento, valida in tutte le pagine).
+Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 752 pagine): tutte le regole interne di TCV, una pagina generica per gli strumenti aggiunti come plugin e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `rules.list`, `rules.read`, `findings.explain`. Ogni pagina ha il suo testo italiano e, accanto, quello inglese (`titolo_en`, `significa_en`, `perche_en`, `correggi_en`), mostrato con `--lang en`; in inglese anche i commenti e le righe di testo degli esempi sono tradotti (`src/tcv/regole/esempi.en.toml`, una riga per commento, valida in tutte le pagine).
 
 ### Confronto tra due versioni: `tcv confronta`
 

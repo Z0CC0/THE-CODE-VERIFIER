@@ -25,6 +25,9 @@ DESTINAZIONI = {
     "sql": "nel testo di una query SQL",
     "path": "nel percorso di un file",
     "url": "nell'indirizzo che il programma contatta",
+    "template": "nel testo di un modello che il server esegue",
+    "regex": "in un'espressione regolare",
+    "nosql": "nel filtro di una query a MongoDB",
 }
 # In inglese. La trace salvata e' in italiano (qui si traducono le origini piu' comuni); quella gia' in inglese
 # (lingua.percorso_di, con trace_en) si riconosce dalle sue parole: "comes in:", "passed to", "returned by", "used here".
@@ -35,6 +38,9 @@ DESTINAZIONI_EN = {
     "sql": "in the text of an SQL query",
     "path": "in the path of a file",
     "url": "in the address the program contacts",
+    "template": "in the text of a template that the server runs",
+    "regex": "in a regular expression",
+    "nosql": "in the filter of a MongoDB query",
 }
 _ORIGINI_EN = (
     (r"^richiesta web\b", "a web request"),
@@ -188,7 +194,8 @@ def spiega(trace, regola: str | None = None, en: bool | None = None) -> str | No
 # Quando il percorso e' su un risultato di un altro strumento (bandit, Opengrep, uniti a quello di flow), la
 # destinazione si legge dal CWE.
 _DAL_CWE = {"CWE-78": "shell", "CWE-77": "shell", "CWE-94": "code", "CWE-95": "code", "CWE-502": "deserialization",
-            "CWE-89": "sql", "CWE-22": "path", "CWE-23": "path", "CWE-73": "path", "CWE-918": "url"}
+            "CWE-89": "sql", "CWE-22": "path", "CWE-23": "path", "CWE-73": "path", "CWE-918": "url",
+            "CWE-1336": "template", "CWE-1333": "regex", "CWE-943": "nosql"}
 
 
 def spiega_risultato(risultato: dict, en: bool | None = None) -> str | None:

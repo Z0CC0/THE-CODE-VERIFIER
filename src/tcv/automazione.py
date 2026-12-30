@@ -176,11 +176,7 @@ def di_una_settimana_fa(oggi: date) -> dict | None:
     """L'istantanea di 7 giorni fa (o la piu' recente prima); se non ce n'e', la piu' vecchia di un giorno prima."""
     giorni = [g for g in giorni_salvati() if g < oggi.isoformat()]
     entro = [g for g in giorni if g <= (oggi - timedelta(days=7)).isoformat()]
-    for g in reversed(entro) if entro else giorni[:1]:
-        snap = leggi_istantanea(g)
-        if snap:
-            return snap
-    return None
+    return next(filter(None, map(leggi_istantanea, reversed(entro) if entro else giorni[:1])), None)
 
 
 def _problema(fp: str, v: list) -> dict:

@@ -562,3 +562,181 @@ app.post("/imposta", (req, res) => {
   res.json({ ok: true });
 });
 '''
+
+[external-to-template]
+titolo = "Dati esterni usati come testo di un modello"
+significa = '''
+Un valore che arriva da fuori diventa il testo di un modello: ejs.render, Handlebars.compile, nunjucks renderString,
+pug.render, la funzione template di lodash e simili. Un modello scritto nel codice o in un file, a cui si passano i dati
+come variabili, non viene segnalato.
+'''
+perche = '''
+Il motore dei modelli esegue cio' che trova fra i suoi segni: in EJS, Pug e lodash e' JavaScript vero, quindi chi scrive
+il modello esegue comandi sul server; negli altri si arriva alle variabili e spesso anche al codice (template
+injection). Basta che il dato sia un pezzo del testo: chi scrive il nome scrive anche il modello.
+'''
+correggi = '''
+Scrivere il modello nel codice o in un file, e passare i dati come variabili. Se gli utenti devono scrivere i loro
+modelli, usare un formato che sostituisce solo i nomi (Mustache) e un elenco delle variabili permesse.
+'''
+titolo_en = "External data used as the text of a template"
+significa_en = '''
+A value that comes from outside becomes the text of a template: ejs.render, Handlebars.compile, nunjucks renderString,
+pug.render, lodash's template function and the like. A template written in the code or in a file, which receives the data
+as variables, is not reported.
+'''
+perche_en = '''
+The template engine runs what it finds between its marks: in EJS, Pug and lodash it is real JavaScript, so whoever writes
+the template runs commands on the server; in the others one reaches the variables and often the code too (template
+injection). It is enough for the data to be a piece of the text: whoever writes the name also writes the template.
+'''
+correggi_en = '''
+Write the template in the code or in a file, and pass the data as variables. If users have to write their own templates,
+use a format that only replaces names (Mustache) and a list of the allowed variables.
+'''
+linguaggio = "javascript"
+sbagliato = '''
+app.post("/anteprima", (req, res) => {
+  res.send(ejs.render(`<p>Ciao ${req.body.nome}</p>`));
+});
+'''
+corretto = '''
+app.post("/anteprima", (req, res) => {
+  res.send(ejs.render("<p>Ciao <%= nome %></p>", { nome: req.body.nome }));
+});
+'''
+
+[external-to-deserialization]
+titolo = "Dati esterni ricostruiti con un formato che esegue codice"
+significa = '''
+Un valore che arriva da fuori viene ricostruito con node-serialize, serialize-to-js, funcster, cryo, oppure con js-yaml
+quando legge anche i tipi di JavaScript (yaml.load fino alla versione 3, o lo schema js-yaml-js-types).
+'''
+perche = '''
+Questi formati sanno scrivere anche le funzioni, e nel leggerle le eseguono: chi manda il testo ci mette una funzione che
+lancia un comando, e il server la esegue mentre legge i dati. Cercare un testo vietato prima di leggere non basta: lo
+stesso testo si puo' scrivere in molti modi.
+'''
+correggi = '''
+Usare JSON.parse, che legge solo dati, e controllare la forma con uno schema. Per YAML usare yaml.load di js-yaml 4 con
+lo schema predefinito. Se i dati li scrive il programma stesso (un cookie, un file), firmarli non basta a rendere sicuro
+il formato: usare comunque JSON.
+'''
+titolo_en = "External data rebuilt with a format that runs code"
+significa_en = '''
+A value that comes from outside is rebuilt with node-serialize, serialize-to-js, funcster, cryo, or with js-yaml when it
+also reads JavaScript types (yaml.load up to version 3, or the js-yaml-js-types schema).
+'''
+perche_en = '''
+These formats can also write functions, and they run them while reading: whoever sends the text puts in a function that
+starts a command, and the server runs it while reading the data. Looking for a forbidden text before reading is not
+enough: the same text can be written in many ways.
+'''
+correggi_en = '''
+Use JSON.parse, which only reads data, and check the shape with a schema. For YAML use yaml.load of js-yaml 4 with the
+default schema. If the program itself writes the data (a cookie, a file), signing it does not make the format safe: use
+JSON anyway.
+'''
+linguaggio = "javascript"
+sbagliato = '''
+const serialize = require("node-serialize");
+
+app.post("/preferenze", (req, res) => {
+  res.json(serialize.unserialize(req.body.preferenze));
+});
+'''
+corretto = '''
+app.post("/preferenze", (req, res) => {
+  res.json(schemaPreferenze.parse(JSON.parse(req.body.preferenze)));
+});
+'''
+
+[external-to-nosql]
+titolo = "Dati esterni usati cosi' come sono in una ricerca di MongoDB"
+significa = '''
+Un valore del corpo della richiesta (req.body) o dell'indirizzo (req.query) entra in find, findOne, updateOne, deleteOne
+e simili senza che nessuno controlli che sia un testo. Vale solo nei progetti che usano MongoDB (mongodb, mongoose). I
+pezzi del percorso (req.params), i valori convertiti con String() o controllati con typeof e quelli dentro $eq non
+vengono segnalati, e nemmeno i progetti che tolgono i $ con express-mongo-sanitize.
+'''
+perche = '''
+Express trasforma il corpo e l'indirizzo in oggetti: al posto della password puo' arrivare {"$ne": null}, che per MongoDB
+vuol dire «qualunque valore diverso da niente». Cosi' si entra senza conoscere la password, o si leggono e cancellano
+documenti di altri (NoSQL injection).
+'''
+correggi = '''
+Convertire il valore con String(), o rifiutare la richiesta quando typeof non e' "string"; meglio ancora uno schema che
+controlla tutto il corpo. Non passare mai req.body intero alla ricerca.
+'''
+titolo_en = "External data used as it is in a MongoDB query"
+significa_en = '''
+A value from the request body (req.body) or from the address (req.query) goes into find, findOne, updateOne, deleteOne
+and the like without anyone checking that it is a text. It only applies to projects that use MongoDB (mongodb, mongoose).
+Pieces of the path (req.params), values converted with String() or checked with typeof and those inside $eq are not
+reported, and neither are projects that remove the $ signs with express-mongo-sanitize.
+'''
+perche_en = '''
+Express turns the body and the address into objects: in place of the password {"$ne": null} can arrive, which for MongoDB
+means "any value other than nothing". That way one gets in without knowing the password, or reads and deletes documents
+that belong to others (NoSQL injection).
+'''
+correggi_en = '''
+Convert the value with String(), or refuse the request when typeof is not "string"; better still, a schema that checks
+the whole body. Never pass the whole req.body to the query.
+'''
+linguaggio = "javascript"
+sbagliato = '''
+app.post("/accesso", async (req, res) => {
+  const utente = await Utente.findOne({ nome: req.body.nome, codice: req.body.codice });
+  res.json({ ok: Boolean(utente) });
+});
+'''
+corretto = '''
+app.post("/accesso", async (req, res) => {
+  const utente = await Utente.findOne({ nome: String(req.body.nome), codice: String(req.body.codice) });
+  res.json({ ok: Boolean(utente) });
+});
+'''
+
+[external-to-regex]
+titolo = "Dati esterni usati come espressione regolare"
+significa = '''
+Un valore che arriva da una richiesta web diventa il modello di new RegExp. Un testo in cui i segni speciali sono stati
+protetti prima (lodash escapeRegExp, escape-string-regexp, o la sostituzione scritta a mano) non viene segnalato.
+'''
+perche = '''
+Il motore delle espressioni regolari di JavaScript prova tutte le strade possibili: con un modello di pochi caratteri,
+come (a+)+$, e un testo adatto la ricerca non finisce piu', e siccome Node.js lavora su un filo solo il server resta
+fermo per tutti (ReDoS). Limitare la lunghezza non serve: quello che blocca e' corto.
+'''
+correggi = '''
+Se serve cercare il testo cosi' com'e', usare includes, oppure proteggere i segni speciali prima di costruire
+l'espressione. Se gli utenti devono scrivere espressioni vere, usare un motore a tempo lineare (re2).
+'''
+titolo_en = "External data used as a regular expression"
+significa_en = '''
+A value that comes from a web request becomes the pattern of new RegExp. A text whose special characters were escaped
+first (lodash escapeRegExp, escape-string-regexp, or the replacement written by hand) is not reported.
+'''
+perche_en = '''
+JavaScript's regular expression engine tries every possible path: with a pattern of a few characters, such as (a+)+$, and
+a suitable text the search never ends, and since Node.js works on a single thread the server is stuck for everyone
+(ReDoS). Limiting the length does not help: the one that blocks is short.
+'''
+correggi_en = '''
+To look for the text as it is, use includes, or escape the special characters before building the expression. If users
+have to write real expressions, use a linear-time engine (re2).
+'''
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/cerca", (req, res) => {
+  const cerca = new RegExp(req.query.testo, "i");
+  res.json(voci.filter((v) => cerca.test(v.nome)));
+});
+'''
+corretto = '''
+app.get("/cerca", (req, res) => {
+  const cerca = String(req.query.testo).toLowerCase();
+  res.json(voci.filter((v) => v.nome.toLowerCase().includes(cerca)));
+});
+'''

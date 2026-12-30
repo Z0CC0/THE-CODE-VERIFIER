@@ -4,8 +4,10 @@
 // Uso: node flow-js.mjs <cartella con node_modules/@babel/parser> <elenco.json> <uscita.jsonl> [intero]
 // elenco.json: [[percorso relativo, percorso assoluto], ...]
 //
-// Funzioni: [nome, flag (1 async, 2 freccia, 4 generatore, 8 gestore IPC), genitore, classe, tipo, statico,
-// parametri, corpo, riga]. Classi: [nome, base, membri, funzione che la contiene, riga].
+// Funzioni: [nome, flag (1 async, 2 freccia, 4 generatore, 8 gestore IPC, 16 azione del server), genitore, classe, tipo,
+// statico, parametri, corpo, riga, dichiarato]. «dichiarato» e' null, oppure {p: per ogni parametro [decoratori, nome del
+// tipo], m: i decoratori del metodo}; un decoratore e' [nome, primo argomento se e' un testo, nomi degli altri argomenti].
+// Classi: [nome, base, membri, funzione che la contiene, riga].
 // Ogni nodo e' una lista [tipo, riga, ...]. Funzioni e classi stanno in due tabelle a parte ("f" e "c") e
 // nell'albero compaiono come ["fn", riga, id] e ["class", riga, id]: chi analizza non deve cercarle.
 //
@@ -52,6 +54,47 @@ function tipoSicuro(t) {
   }
 }
 
+// Il nome del tipo dichiarato, se e' uno solo: Servizio, Servizio | null, modulo.Servizio.
+function nomeTipo(nodo) {
+  let t = nodo && nodo.typeAnnotation && nodo.typeAnnotation.typeAnnotation;
+  if (t && t.type === "TSUnionType") t = t.types.find((q) => q.type === "TSTypeReference");
+  if (!t || t.type !== "TSTypeReference") return null;
+  return t.typeName.type === "Identifier" ? t.typeName.name : t.typeName.right ? t.typeName.right.name : null;
+}
+
+// Il parametro senza `private readonly` davanti e senza il valore predefinito.
+function nudo(p) {
+  while (p && (p.type === "TSParameterProperty" || p.type === "AssignmentPattern")) p = p.type === "TSParameterProperty" ? p.parameter : p.left;
+  return p;
+}
+
+function nomeDi(e) {
+  if (!e) return null;
+  if (e.type === "NewExpression" || e.type === "CallExpression") return nomeDi(e.callee);
+  if (e.type === "MemberExpression") return nomeDi(e.property);
+  return e.type === "Identifier" ? e.name : null;
+}
+
+function decoratori(n) {
+  return (n.decorators || []).map((d) => {
+    const chiamata = d.expression.type === "CallExpression";
+    const argomenti = chiamata ? d.expression.arguments : [];
+    const testo = argomenti.length && argomenti[0].type === "StringLiteral" ? argomenti[0].value : null;
+    return [nomeDi(d.expression), testo, argomenti.map(nomeDi).filter(Boolean)];
+  });
+}
+
+// Cio' che i decoratori e i tipi dicono di una funzione: da dove arrivano i parametri, di che classe sono.
+function dichiarato(n, params) {
+  const p = params.map((q) => [decoratori(q), nomeTipo(nudo(q))]);
+  const m = decoratori(n);
+  return m.length || p.some((q) => q[0].length || q[1]) ? { p, m } : null;
+}
+
+function azioneDelServer(n) {
+  return Boolean(n.body && n.body.directives && n.body.directives.some((d) => d.value.value === "use server"));
+}
+
 // Primo parametro dichiarato come evento IPC di Electron: la funzione e' un gestore di ipcMain, chiunque la registri.
 function gestoreIpc(params) {
   const p = params.find((q) => !(q.type === "Identifier" && q.name === "this"));
@@ -68,13 +111,17 @@ function funzione(n, nome, tipo = "", statico = 0) {
   const classe = pilaClassi.length ? pilaClassi[pilaClassi.length - 1] : -1;
   pilaFunzioni.push(id);
   pilaClassi.push(-1); // dentro una funzione si e' fuori dalla classe (tranne le frecce, che ereditano `this`)
-  const parametri = n.params
-    .filter((p) => !(p.type === "Identifier" && p.name === "this"))
-    .map((p) => {
-      const out = pat(p);
-      if (p.type === "Identifier" && p.typeAnnotation && tipoSicuro(p.typeAnnotation.typeAnnotation)) out.push(1);
-      return out;
-    });
+  const scritti = n.params.filter((p) => !(p.type === "Identifier" && p.name === "this"));
+  const parametri = scritti.map((p) => {
+    const out = pat(p);
+    const dentro = nudo(p);
+    if (dentro && dentro.type === "Identifier" && dentro.typeAnnotation && tipoSicuro(dentro.typeAnnotation.typeAnnotation)) {
+      let q = out;
+      while (q[0] !== "id") q = q[2];
+      q.push(1);
+    }
+    return out;
+  });
   let corpo;
   if (!n.body) corpo = [];
   else if (n.body.type === "BlockStatement") corpo = blocco(n.body);
@@ -82,9 +129,9 @@ function funzione(n, nome, tipo = "", statico = 0) {
   pilaClassi.pop();
   pilaFunzioni.pop();
   const flag = (n.async ? 1 : 0) | (n.type === "ArrowFunctionExpression" ? 2 : 0) | (n.generator ? 4 : 0) |
-    (gestoreIpc(n.params) ? 8 : 0);
+    (gestoreIpc(n.params) ? 8 : 0) | (azioneDelServer(n) ? 16 : 0);
   funzioni[id] = [nome || (n.id && n.id.name) || null, flag, genitore, classe, tipo, statico, parametri, corpo,
-    riga(n)];
+    riga(n), dichiarato(n, scritti)];
   return id;
 }
 
@@ -106,7 +153,7 @@ function classe(n, nome) {
     } else if (m.type === "ClassProperty" || m.type === "ClassPrivateProperty" || m.type === "ClassAccessorProperty") {
       if (m.declare) continue;
       const [k, kx] = chiave(m.key, m.computed);
-      membri.push(["f", k, kx, statico, m.value ? x(m.value, k) : null]);
+      membri.push(["f", k, kx, statico, m.value ? x(m.value, k) : null, nomeTipo(m)]);
     } else if (m.type === "StaticBlock") {
       membri.push(["sb", m.body.map(s).filter(Boolean)]);
     }
@@ -192,8 +239,11 @@ function x(n, nome) {
       })];
     case "AwaitExpression": return ["await", L, x(n.argument)];
     case "YieldExpression": return ["yield", L, n.argument ? x(n.argument) : null];
-    case "ParenthesizedExpression": case "TSAsExpression": case "TSSatisfiesExpression": case "TSNonNullExpression":
-    case "TSTypeAssertion": case "TypeCastExpression": case "TSInstantiationExpression":
+    case "TSAsExpression": case "TSTypeAssertion":
+      // «as number»: chi scrive lo promette, ma nessuno lo controlla quando il programma gira
+      return tipoSicuro(n.typeAnnotation) ? ["cast", L, x(n.expression, nome)] : x(n.expression, nome);
+    case "ParenthesizedExpression": case "TSSatisfiesExpression": case "TSNonNullExpression":
+    case "TypeCastExpression": case "TSInstantiationExpression":
       return x(n.expression, nome);
     case "JSXElement":
       return ["jsx", L, nomeJsx(n.openingElement.name),
@@ -263,7 +313,7 @@ function s(n) {
   switch (n.type) {
     case "VariableDeclaration":
       if (n.declare) return null;
-      return ["var", L, n.declarations.map((d) => [pat(d.id), d.init ? x(d.init, d.id.type === "Identifier" ? d.id.name : null) : null])];
+      return ["var", L, n.declarations.map((d) => [pat(d.id), d.init ? x(d.init, d.id.type === "Identifier" ? d.id.name : null) : null]), n.kind];
     case "ExpressionStatement": return ["expr", L, x(n.expression)];
     case "ReturnStatement": return ["ret", L, n.argument ? x(n.argument) : null];
     case "ThrowStatement": return ["throw", L, x(n.argument)];
@@ -293,11 +343,13 @@ function s(n) {
     case "ClassDeclaration":
       if (n.declare) return null;
       return ["classdecl", L, classe(n, n.id ? n.id.name : null), n.id ? n.id.name : null];
-    case "ImportDeclaration":
-      if (n.importKind === "type" || n.importKind === "typeof") return null;
-      return ["imp", L, n.source.value, n.specifiers.filter((p) => p.importKind !== "type" && p.importKind !== "typeof").map((p) => [
-        p.local.name,
-        p.type === "ImportDefaultSpecifier" ? "default" : p.type === "ImportNamespaceSpecifier" ? "*" : nomeEsportato(p.imported)])];
+    case "ImportDeclaration": {
+      const diTipo = (p) => p.importKind === "type" || p.importKind === "typeof";
+      const coppia = (p) => [p.local.name,
+        p.type === "ImportDefaultSpecifier" ? "default" : p.type === "ImportNamespaceSpecifier" ? "*" : nomeEsportato(p.imported)];
+      if (diTipo(n)) return ["impt", L, n.source.value, n.specifiers.map(coppia)];
+      return ["imp", L, n.source.value, n.specifiers.filter((p) => !diTipo(p)).map(coppia), n.specifiers.filter(diTipo).map(coppia)];
+    }
     case "ExportNamedDeclaration": {
       if (n.exportKind === "type") return null;
       if (n.declaration) {
@@ -385,7 +437,8 @@ for (const [rel, assoluto] of JSON.parse(readFileSync(elenco, "utf8"))) {
       albero = parse(testo, opzioni(rel, "script"));
     }
     out = modo === "intero" ? { p: rel, a: intero(albero.program.body) }
-      : { p: rel, b: albero.program.body.map(s).filter(Boolean), f: funzioni, c: classi };
+      : { p: rel, b: albero.program.body.map(s).filter(Boolean), f: funzioni, c: classi,
+        d: (albero.program.directives || []).map((d) => d.value.value) };
   } catch (e) {
     out = { p: rel, e: String((e && e.message) || e).slice(0, 200) };
   }

@@ -22,7 +22,7 @@ from tcv.prove.dominio import (
     testi,
     unione,
 )
-from tcv.tools.flow import _chars_of, _class_end
+from tcv.tools.flow_base import _chars_of, _class_end
 
 if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino

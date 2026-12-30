@@ -74,7 +74,7 @@ def messo(prove: frozenset, prima: str, file: str, riga: int) -> frozenset:
     elif IN_JSON in prove and "html" not in prove and re.search(r"(?is)<script\b(?!.*</script)", prima):
         prove |= {debole("json-in-script", file, riga)}
     if TRA_APICI in prove and "sql" in prove and not fra_virgolette(prima):
-        prove = (prove - {"sql"}) | {debole("fuori-dalle-virgolette", file, riga)}
+        prove = (prove - {"sql", "shell"}) | {debole("fuori-dalle-virgolette", file, riga)}
     if QUOTATO in prove and "shell" in prove and fra_virgolette(prima):
         prove = (prove - {"shell"}) | {debole("dentro-virgolette", file, riga)}
     if SENZA_PUNTI in prove and prima.rstrip().endswith(("/", "\\")):

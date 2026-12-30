@@ -5,16 +5,18 @@ dei nodi scritti da flow-js.mjs. Le usano `flow_js`, `flow_js_controlli` e `flow
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
 from tcv.lingua import M_
-from tcv.tools.flow_base import Source, anchored_chars
+from tcv.tools.flow_base import ONE_CHAR, Source, solo_calcoli
+from tcv.tools.flow_deboli import comuni, unite
 
 MAX_PARAMS = 10
-KINDS = ("shell", "code", "module", "sql", "path", "url", "redirect", "html", "external", "prototype")
+KINDS = ("shell", "code", "module", "template", "deserialization", "sql", "nosql", "path", "url", "redirect", "html",
+         "external", "prototype", "regex")
 ALL = frozenset(KINDS)
 HTML_TEXT = re.compile(r"<\s*/?\s*[a-zA-Z!][\w:-]*")
 GLOBAL_OBJECTS = ("window", "globalThis", "self", "global", "top", "parent")
@@ -23,9 +25,10 @@ HTML_HELPER = re.compile(r"^(?:escape(?:html|xml|attr|attribute|entities)?|sanit
 VALIDATOR_CALLS = {"isInteger", "isSafeInteger", "isFinite", "isUUID", "isInt", "isNumeric", "isAlphanumeric",
                    "isAlpha", "isHexadecimal", "isMongoId", "isISO8601", "isDate", "isBoolean", "isPort", "isIP",
                    "isFloat", "isDecimal", "isHexColor", "isMD5", "isSlug"}
-ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])[+*]?")
 EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "module": set("_-"), "url": set("_-"),
-               "redirect": set("_-"), "external": set("_-"), "html": set("@+=:,./-_ ;!?#%()*[]{}|~$^")}
+               "redirect": set("_-"), "external": set("_-"), "html": set("@+=:,./-_ ;!?#%()*[]{}|~$^"),
+               "template": set("@+=:,./-_ !?()*'\"&;~"), "deserialization": set(), "regex": set("@=:,/-_ !#%&\"'<>;~`"),
+               "nosql": set(map(chr, range(128)))}
 Step = tuple[str, int, str]
 Node = Any
 
@@ -48,7 +51,11 @@ class Value:
         kinds = frozenset(kinds)
         if not kinds:
             return self
-        return self.map(lambda o, c, t: (o, c | kinds, t))
+        return self.map(lambda o, c, t: (o, unite(c, kinds), t))
+
+    def prove(self, cambia: Callable[[frozenset], frozenset]) -> Value:
+        """Le stesse origini con altre prove."""
+        return self.map(lambda o, c, t: (o, cambia(c), t)) if self.labels or self.props or self.items else self
 
     def map(self, change) -> Value:
         labels = {}
@@ -96,7 +103,7 @@ def _join_labels(vs: list[Value]) -> dict:
     for v in vs:
         for o, (c, t) in v.labels.items():
             old = labels.get(o)
-            labels[o] = (c, t) if old is None else (c & old[0], old[1])
+            labels[o] = (c, t) if old is None else (comuni(old[0], c), old[1])
     return labels
 
 
@@ -143,15 +150,19 @@ def trim(v: Value, depth: int = 0) -> Value:
 def safe_with(chars: str) -> frozenset:
     """Operations that are safe for a text made of letters, digits and these characters."""
     extra = {c for c in chars if not c.isalnum()}
-    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | (
+    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | solo_calcoli(chars) | (
         frozenset() if extra & set("/\\:") else frozenset({"path"}))
+
+
 ELEM = "[]"  # props key: every element of a list built by map()
 REQUEST = "@request"
 RESPONSE = "@response"
 SOCKET = "@socket"
 MSGEVENT = "@msgevent"
 IPCEVENT = "@ipcevent"
-MARKERS = {REQUEST, SOCKET, MSGEVENT, "@nextctx", "@router"}
+LAMBDA = "@lambda"        # l'evento di una funzione nel cloud: {body, queryStringParameters, headers...}
+QUERY_SQL = "@qb"         # cio' che costruisce una query (createQueryBuilder di TypeORM)
+MARKERS = {REQUEST, SOCKET, MSGEVENT, LAMBDA, QUERY_SQL, "@nextctx", "@router"}
 SPECIAL = {*MARKERS, RESPONSE, IPCEVENT, "@super"}
 
 
@@ -166,21 +177,25 @@ def _short(full: str) -> str:
 
 def _special(name: str | None) -> bool:
     """A name made up by the analysis (request object, module, regex), not a package like @prisma/client."""
-    return bool(name) and (name in SPECIAL or name.startswith(("@mod:", "@regex:")))  # type: ignore[union-attr]
+    return bool(name) and (name in SPECIAL or name.startswith(("@mod:", "@regex:", "@modello")))  # type: ignore[union-attr]
 
 
 @dataclass
 class Summary:
     returns: Value = field(default_factory=Value)
-    sinks: dict = field(default_factory=dict)    # (param, kind, path, line) -> steps
+    sinks: dict = field(default_factory=dict)    # (param, kind, path, line) -> (steps, note dei controlli deboli)
     stores: dict = field(default_factory=dict)   # (param, class, attribute) -> operations it is safe for
     calls: dict = field(default_factory=dict)    # (param, argument) -> value given to the parameter called as function
-    truth: dict | None = None                    # param -> operations it is valid for when the result is true
+    # param -> cio' che si sa quando la funzione risponde di si', quando risponde di no, quando arriva in fondo
+    vero: dict | None = None
+    falso: dict | None = None
+    passa: dict | None = None
 
     def key(self):
-        return (shape(self.returns), frozenset(self.sinks), tuple(sorted(self.stores.items(), key=lambda kv: kv[0])),
+        return (shape(self.returns), frozenset((k, d) for k, (_, d) in self.sinks.items()),
+                tuple(sorted(self.stores.items(), key=lambda kv: kv[0])),
                 tuple(sorted(((k, shape(v)) for k, v in self.calls.items()), key=lambda kv: kv[0])),
-                tuple(sorted(self.truth.items())) if self.truth else None)
+                *(tuple(sorted(p.items(), key=lambda kv: kv[0])) if p else None for p in (self.vero, self.falso, self.passa)))
 
 
 @dataclass
@@ -188,6 +203,10 @@ class Module:
     path: str
     body: list
     imports: dict = field(default_factory=dict)    # local -> ("lib", name) | ("mod", path, exported)
+    tipi: dict = field(default_factory=dict)       # locale -> (percorso, esportato): importati solo come tipi
+    librerie: set = field(default_factory=set)     # i pacchetti che il file importa
+    costanti: dict = field(default_factory=dict)   # nome -> l'espressione di un `const` del file
+    direttive: list = field(default_factory=list)  # "use server", "use strict"
     star: list = field(default_factory=list)       # export * from
     reexports: dict = field(default_factory=dict)  # exported -> (path, name)
 
@@ -205,7 +224,11 @@ class Function:
     params: list
     body: list
     line: int
+    dichiarato: dict | None = None  # {p: [[decoratori, tipo] per ogni parametro], m: decoratori del metodo}
+    azione: bool = False            # "use server": la chiama il browser
     summary: Summary = field(default_factory=Summary)
+    # calcolati quando servono
+    costanti: dict | None = None    # nome -> l'espressione di un `const` della funzione
 
     # The texts of the trace steps through this function (passed to it, returned by it, given to a callback).
     @property
@@ -239,6 +262,9 @@ class Class:
     fields: list = field(default_factory=list)
     static_fields: list = field(default_factory=list)
     blocks: list = field(default_factory=list)
+    tipi: dict = field(default_factory=dict)       # campo -> nome del tipo dichiarato
+
+
 Env = dict[str, Value]
 
 
@@ -249,6 +275,8 @@ def _dotted(node: Node) -> str | None:
         return node[2]
     if node[0] == "this":
         return "this"
+    if node[0] == "cast":
+        return _dotted(node[2])
     if node[0] == "mem" and node[3] is not None and node[4] is None:
         base = _dotted(node[2])
         return f"{base}.{node[3]}" if base else None
@@ -260,7 +288,7 @@ def _root(node: Node) -> str | None:
     while node:
         if node[0] == "id":
             return node[2]
-        if node[0] == "mem" or node[0] == "call":
+        if node[0] in ("mem", "call", "cast"):
             node = node[2]
         else:
             return None
@@ -310,6 +338,9 @@ def _is_location(dotted: str, env: Env) -> bool:
 
 
 def _safe_param(p: Node) -> bool:
+    """Il tipo dichiarato non puo' portare testo (number, boolean, "asc" | "desc")."""
+    while p and p[0] in ("def", "tsprop"):
+        p = p[2]
     return bool(p) and p[0] == "id" and len(p) > 3 and p[3] == 1
 
 
@@ -347,39 +378,6 @@ def _leading_text(node: Node) -> str:
     return ""
 
 
-def _prefix_kinds(prefix: str | None) -> frozenset:
-    """What `x.startsWith(prefix)` proves about x."""
-    if prefix is None:
-        return frozenset({"path", "url"})
-    if re.match(r"(?:https?|wss?)://[^/\s?#]+[/?#]", prefix):
-        return frozenset({"path", "url", "redirect", "external"})
-    if re.match(r"(?:https?|wss?):", prefix):
-        return frozenset({"external"})
-    if re.match(r"/[^/\\]", prefix):
-        return frozenset({"path", "redirect"})
-    return frozenset({"path"})
-
-
-def _anchored_kinds(pattern: str) -> frozenset:
-    """`/^[a-z0-9_-]+$/.test(x)`: the characters the pattern lets through, if it covers the whole text."""
-    chars = anchored_chars(pattern)
-    return safe_with(chars) if chars else frozenset()
-
-
-def _quote_doubled(pattern: Node, new: Node) -> bool:
-    """`x.replace(/'/g, "''")` o `x.replaceAll('"', '""')`: ogni virgoletta raddoppiata, il modo di SQL e di
-    PowerShell di mettere un testo qualsiasi fra virgolette dello stesso tipo."""
-    if pattern and pattern[0] == "re":
-        if "g" not in pattern[3] or pattern[2] not in ("'", '"', "\\'", '\\"'):
-            return False
-        char = pattern[2][-1]
-    else:
-        char = _text(pattern)
-        if char not in ("'", '"'):
-            return False
-    return _text(new) == char * 2
-
-
 def _left_by_replace(pattern: Node, new: Node) -> str | None:
     """Symbols that survive `x.replace(/[^a-z0-9]/g, "_")`; None if it is not a set of characters."""
     if not (pattern and pattern[0] == "re" and "g" in pattern[3] and ONE_CHAR.fullmatch(pattern[2])):
@@ -391,4 +389,4 @@ def _left_by_replace(pattern: Node, new: Node) -> str | None:
         rx = re.compile(pattern[2], re.IGNORECASE if "i" in pattern[3] else 0)
     except re.error:
         return None
-    return text + "".join(c for c in map(chr, range(128)) if not c.isalnum() and not rx.search(c))
+    return text + "".join(c for c in map(chr, range(128)) if not rx.search(c))

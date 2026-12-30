@@ -384,10 +384,16 @@ def _testo_html(e: ast.expr) -> bool:
                for c in ast.walk(e))
 
 
+def solo_calcoli(simboli: str) -> frozenset:
+    """Cifre, parentesi e operatori, senza lettere: eseguito come codice e' solo un calcolo."""
+    calcolo = any(c.isdigit() for c in simboli) and all(c.isdigit() or c in "+-*/%(). ,<>=" for c in simboli)
+    return frozenset({"code"}) if calcolo else frozenset()
+
+
 def _safe_with(chars: str) -> frozenset:
     """Operations that are safe for a text made of letters, digits and these characters."""
     extra = {c for c in chars if not c.isalnum()}
-    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | (
+    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | solo_calcoli(chars) | (
         frozenset() if extra & set("/\\:") else frozenset({"path"}))
 
 
@@ -401,7 +407,7 @@ def _left_by_sub(pattern: ast.expr, new: ast.expr) -> str | None:
         rx = re.compile(pattern.value)
     except re.error:
         return None
-    return new.value + "".join(c for c in map(chr, range(128)) if not c.isalnum() and not rx.search(c))
+    return new.value + "".join(c for c in map(chr, range(128)) if not rx.search(c))
 
 
 def _constant_list(e: ast.expr) -> bool:

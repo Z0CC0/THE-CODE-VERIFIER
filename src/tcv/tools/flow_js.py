@@ -24,14 +24,13 @@ import json
 import re
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.lingua import M_, N_, tr
-from tcv.models import Category, Finding, Severity, ToolState
+from tcv.models import Category, Finding, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.flow_base import (
@@ -41,20 +40,27 @@ from tcv.tools.flow_base import (
     _cut,
     merge_envs,
 )
+from tcv.tools.flow_deboli import (
+    FORZATO,
+    SOLO_TESTO,
+    Debole,
+    comuni,
+    debole,
+    messaggio,
+    note,
+    unite,
+)
 from tcv.tools.flow_js_base import (
     ALL,
-    ELEM,
     GLOBAL_OBJECTS,
     HTML_HELPER,
     HTML_TEXT,
-    IPCEVENT,
+    LAMBDA,
     MARKERS,
     MAX_PARAMS,
     MSGEVENT,
     REQUEST,
     RESPONSE,
-    SOCKET,
-    VALIDATOR_CALLS,
     Class,
     Env,
     Function,
@@ -63,28 +69,48 @@ from tcv.tools.flow_js_base import (
     Step,
     Summary,
     Value,
-    _anchored_kinds,
     _constant,
     _dotted,
     _empty,
-    _has_function,
-    _is_false,
     _is_location,
-    _leading_text,
-    _left_by_replace,
     _param_name,
     _pattern_names,
-    _prefix_kinds,
-    _quote_doubled,
     _root,
     _safe_param,
-    _short,
     _special,
     _text,
     join,
-    safe_with,
     shape,
     trim,
+)
+from tcv.tools.flow_js_controlli import ControlliJS
+from tcv.tools.flow_js_librerie import LibrerieJS
+from tcv.tools.flow_js_operazioni import (
+    API_FILE,
+    CLEAN_ATTRS,
+    CONVERTONO,
+    CWE,
+    DECORATORI,
+    DECORATORI_LIB,
+    DECORATORI_TESTO,
+    DOCUMENT_ATTRS,
+    EVENTO_LAMBDA,
+    EXITS,
+    HANDLERS,
+    KOA_ATTRS,
+    LOCATION_ATTRS,
+    MESSAGE,
+    MONGO,
+    MONGO_PULITO,
+    NOMI_COMUNI,
+    PAGE_FILE,
+    PROTO_GUARD,
+    REQ_ATTRS,
+    ROTTE_DECORATE,
+    SEVERITY,
+    SOLO_TESTI,
+    SVELTE_FILE,
+    OperazioniJS,
 )
 
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
@@ -99,155 +125,6 @@ MAX_SECONDS = 240        # analysis time; past it the results found so far are k
 MAX_INLINE = 8           # nested functions walked inside the function that contains them
 MAX_UNIT_STEPS = 200_000  # statements walked for one function (nested ones included) before giving up on it
 
-C, H, M = Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM
-# Who controls the data: "web" anyone (requests, sockets), "page" whoever builds the address of the page or sends
-# it a message, "ipc" the page shown by an Electron window (an XSS there reaches the main process), "net" the
-# server that was contacted, "local" whoever starts the program.
-SEVERITY = {
-    "shell": {"web": C, "page": H, "ipc": H, "net": H, "local": M},
-    "code": {"web": C, "page": H, "ipc": H, "net": H, "local": M},
-    "module": {"web": C, "page": H, "ipc": H, "net": H},  # local: the module to load is chosen at startup
-    "sql": {"web": H, "page": H, "ipc": H, "net": H, "local": M},
-    "path": {"web": H, "page": M, "ipc": M, "net": M},  # local: opening the file you ask for is normal
-    "url": {"web": M},
-    "redirect": {"web": M, "page": M},
-    "html": {"web": H, "page": H, "net": M, "discord": H},
-    "external": {"web": H, "page": H, "ipc": H, "net": M, "discord": H},
-    "prototype": {"web": H, "page": M, "ipc": M, "net": M, "discord": M},
-}
-# "discord": cio' che scrive chiunque su Discord (messaggi, nomi, stati) e arriva a un plugin di un client modificato
-# (Vencord, Equicord, THE CORD) dagli eventi di Flux o dalle API dei messaggi. Conta per cio' che esegue codice, apre
-# programmi, tocca file o finisce nell'HTML; una richiesta di rete fatta dal client non e' un SSRF.
-for _k in ("shell", "code", "module"):
-    SEVERITY[_k]["discord"] = C
-SEVERITY["path"]["discord"] = H
-SEVERITY["sql"]["discord"] = H
-CWE = {"shell": "CWE-78", "code": "CWE-94", "module": "CWE-94", "sql": "CWE-89", "path": "CWE-22", "url": "CWE-918",
-       "redirect": "CWE-601", "html": "CWE-79", "external": "CWE-78", "prototype": "CWE-1321"}
-MESSAGE = {
-    "shell": M_("arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare execFile o spawn con "
-                "una lista di argomenti, senza shell"),
-    "code": M_("vengono eseguiti come codice JavaScript (eval, new Function, vm, require): chi li controlla puo' fare "
-               "qualunque cosa"),
-    "module": M_("decidono quale modulo viene caricato con require() o import(): chi li controlla puo' eseguire il "
-                 "codice di un file qualunque"),
-    "sql": M_("finiscono nel testo di una query SQL: passarli come parametri (?, $1, :nome o un template taggato come "
-              "Prisma.sql)"),
-    "path": M_("diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare che path.resolve() "
-               "resti dentro la cartella (startsWith) o usare path.basename"),
-    "url": M_("decidono l'indirizzo che il server contatta: puo' essere usato per raggiungere la rete interna"),
-    "redirect": M_("decidono dove viene mandato chi apre la pagina: il sito puo' portare le persone su pagine di "
-                   "phishing (o eseguire un indirizzo javascript:). Accettare solo percorsi interni o indirizzi noti"),
-    "html": M_("entrano nell'HTML della pagina: possono eseguire script nel browser di chi la apre. Usare textContent "
-               "o ripulire l'HTML (DOMPurify.sanitize)"),
-    "external": M_("vengono aperti con il programma di sistema (shell.openExternal, openPath, loadURL): con file:// o "
-                   "protocolli particolari si avviano programmi. Accettare solo https:// e indirizzi noti"),
-    "prototype": M_("scelgono la proprieta' di un oggetto dentro cui si scrive (obj[a][b] = ...): con a = "
-                    "\"__proto__\" si cambia Object.prototype, quindi ogni oggetto del programma (prototype "
-                    "pollution). Rifiutare __proto__, constructor e prototype, oppure usare una Map o "
-                    "Object.create(null)"),
-}
-# Nomi che dicono che la funzione si difende gia' dalla prototype pollution.
-PROTO_GUARD = re.compile(r'"(?:__proto__|constructor|prototype|hasOwnProperty|hasOwn|create|freeze|seal|'
-                         r'preventExtensions|setPrototypeOf)"')
-
-SQL_NAMES = re.compile(r"(?:^|[_.]|(?<=[a-z]))(?:db|database|conn|connection|client|pool|knex|sequelize|prisma|sql|"
-                       r"mysql|pg|tx|trx|cursor|sqlite|postgres)$", re.IGNORECASE)
-HTTP_METHODS = ("get", "post", "put", "patch", "delete", "del", "head", "options", "request")
-NET_LIBS = ("axios", "got", "ky", "superagent", "needle", "request", "undici", "node-fetch", "cross-fetch",
-            "isomorphic-fetch", "phin", "bent", "ofetch", "redaxios")
-NET_CALLS = {"fetch", "http.get", "http.request", "https.get", "https.request", "http2.connect",
-             "electron.net.fetch", "electron.net.request", "undici.fetch", "ofetch.$fetch", "$fetch",
-             *NET_LIBS, *(f"{lib}.{m}" for lib in NET_LIBS for m in HTTP_METHODS)}
-NET_FACTORIES = {"axios.create": "axios", "got.extend": "got", "ky.create": "ky", "ky.extend": "ky"}
-WS_CLIENTS = {"WebSocket", "ws", "ws.WebSocket", "EventSource", "isomorphic-ws", "reconnecting-websocket"}
-SHELL_ALWAYS = {"child_process.exec", "child_process.execSync", "shelljs.exec", "execa.command",
-                "execa.commandSync", "execa.execaCommand", "execa.execaCommandSync"}
-SHELL_MAYBE = {"child_process.spawn", "child_process.spawnSync", "child_process.execFile",
-               "child_process.execFileSync", "execa", "execa.execa", "execa.sync", "execa.execaSync",
-               "cross-spawn", "cross-spawn.sync"}
-SHELLS = {"sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh"}
-SHELL_FLAGS = {"-c", "/c", "/k", "-command", "-encodedcommand", "/s"}
-CODE_CALLS = {"eval", "Function", "vm.runInNewContext", "vm.runInThisContext", "vm.runInContext",
-              "vm.compileFunction", "vm.Script", "vm.SourceTextModule"}
-TIMERS = {"setTimeout", "setInterval", "setImmediate"}
-FS_METHODS = {
-    "readFile", "readFileSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync", "createReadStream",
-    "createWriteStream", "unlink", "unlinkSync", "rm", "rmSync", "rmdir", "rmdirSync", "readdir", "readdirSync",
-    "open", "openSync", "opendir", "opendirSync", "copyFile", "copyFileSync", "cp", "cpSync", "rename",
-    "renameSync", "symlink", "symlinkSync", "link", "linkSync", "truncate", "truncateSync", "chmod", "chmodSync",
-    "chown", "chownSync", "mkdir", "mkdirSync", "readJson", "readJSON", "readJsonSync", "writeJson", "writeJSON",
-    "writeJsonSync", "outputFile", "outputFileSync", "outputJson", "outputJsonSync", "remove", "removeSync", "copy",
-    "copySync", "move", "moveSync", "emptyDir", "emptyDirSync", "ensureFile", "ensureFileSync",
-}
-FS_TWO = {"rename", "renameSync", "copyFile", "copyFileSync", "cp", "cpSync", "symlink", "symlinkSync", "link",
-          "linkSync", "copy", "copySync", "move", "moveSync"}
-SQL_ALWAYS = {"$queryRawUnsafe", "$executeRawUnsafe", "unsafe", "whereRaw", "orWhereRaw", "orderByRaw", "havingRaw",
-              "joinRaw", "groupByRaw", "fromRaw", "selectRaw", "andWhereRaw"}
-SQL_QUERY = {"query", "execute", "raw", "prepare", "literal"}
-SQL_GENERIC = {"exec", "run", "all", "get", "each", "many", "one", "none", "any", "oneOrNone", "manyOrNone",
-               "multi", "result", "queryOne", "queryAll"}
-RESPONSE_NAMES = {"res", "response", "reply", "resp", "ctx", "h"}
-ROUTE_METHODS = {"get", "post", "put", "patch", "delete", "del", "all", "options", "head", "route", "any"}
-IPC_METHODS = {"handle", "handleOnce", "on", "once", "addListener", "prependListener"}
-EVENT_METHODS = {"on", "once", "addListener", "prependListener", "addEventListener", "prependOnceListener"}
-DATA_EVENTS = {"data", "message", "line", "text", "response", "chunk", "readable", "msg"}
-REQ_ATTRS = {"query", "body", "params", "headers", "cookies", "signedCookies", "url", "originalUrl", "path", "files",
-             "file", "rawBody", "nextUrl", "hostname", "host", "search", "searchParams", "header", "fields"}
-REQ_METHODS = {"get", "header", "param", "json", "text", "formData", "arrayBuffer", "blob", "cookie"}
-# Client Discord modificati (Vencord e derivati): le API che passano ai plugin messaggi e dati scritti da altri.
-# metodo -> (posizione della funzione tra gli argomenti, parametri della funzione che portano i dati)
-DISCORD_API = {"addMessageAccessory": (1, (0,)), "addMessagePopoverButton": (1, (0,)), "addMessageDecoration": (1, (0,)),
-               "addMessageClickListener": (0, (0, 1)), "addMemberListDecorator": (1, (0,)),
-               "addNicknameIcon": (1, (0,)), "addContextMenuPatch": (1, (1,)), "addGlobalContextMenuPatch": (0, (1,)),
-               "addAccessory": (1, (0,)), "addDecoration": (1, (0,)), "addButton": (1, (0,))}
-DISCORD_PLUGIN = {"renderMessageAccessory": (0,), "renderMessagePopoverButton": (0,), "renderMessageDecoration": (0,),
-                  "renderMemberListDecorator": (0,), "renderNicknameIcon": (0,), "onMessageClick": (0, 1),
-                  "renderChatBarButton": ()}
-EXPOSE_METHODS = ("exposeInMainWorld", "exposeInIsolatedWorld")
-NAVIGATION_EVENTS = ("will-navigate", "will-redirect", "will-frame-navigate", "did-start-navigation")
-SERVER_CALLS = ("http.createServer", "https.createServer", "http2.createServer")
-ARRAY_CALLBACKS = ("map", "forEach", "filter", "find", "findLast", "flatMap", "some", "every", "findIndex", "sort",
-                   "findLastIndex", "toSorted")
-KOA_ATTRS = {"query", "querystring", "params", "headers", "header", "url", "originalUrl", "path", "href", "search",
-             "body"}
-LOCATION_ATTRS = {"href", "search", "hash", "pathname"}
-DOCUMENT_ATTRS = {"URL", "documentURI", "referrer", "baseURI"}
-CLEAN_CALLS = {
-    "parseInt", "parseFloat", "Number", "Boolean", "isNaN", "isFinite", "Number.parseInt", "Number.parseFloat",
-    "Number.isInteger", "Number.isSafeInteger", "Number.isFinite", "Number.isNaN", "Array.isArray", "Object.is",
-    "Date.parse", "Date.now", "Date.UTC", "crypto.randomUUID", "uuid.v4", "uuid.v1", "uuid.v7", "BigInt",
-    "electron.dialog.showOpenDialog", "electron.dialog.showSaveDialog", "electron.dialog.showOpenDialogSync",
-    "electron.dialog.showSaveDialogSync", "electron.dialog.showMessageBox", "electron.dialog.showMessageBoxSync",
-    "Math.floor", "Math.ceil", "Math.round", "Math.abs", "Math.min", "Math.max", "Math.trunc", "Math.sign",
-}
-CLEAN_METHODS = {"indexOf", "lastIndexOf", "includes", "startsWith", "endsWith", "test", "localeCompare",
-                 "charCodeAt", "codePointAt", "search", "getTime", "digest", "has", "some", "every", "findIndex",
-                 "findLastIndex", "toFixed", "toPrecision", "getTimezoneOffset", "valueOf", "isArray",
-                 "isInteger", "isSafeInteger", "querySelector", "getElementById"}
-CLEAN_ATTRS = {"length", "size", "status", "statusCode", "ok", "byteLength", "statusText", "readyState", "pid",
-               "exitCode", "origin", "protocol"}
-PARTIAL_CALLS = {
-    "encodeURIComponent": {"html", "url", "path", "redirect", "external"},
-    "querystring.escape": {"html", "url", "path", "redirect", "external"},
-    "encodeURI": {"html"}, "escape": {"html", "path"},
-    "path.basename": {"path"}, "path.posix.basename": {"path"}, "path.win32.basename": {"path"},
-    "JSON.stringify": {"code"},
-    "shell-quote.quote": {"shell"}, "shell-escape": {"shell"}, "shescape.quote": {"shell"},
-    "mysql.escape": {"sql"}, "mysql2.escape": {"sql"}, "sqlstring.escape": {"sql"}, "pg-format": {"sql"},
-    "escape-html": {"html"}, "sanitize-html": {"html"}, "xss": {"html"}, "xss.filterXSS": {"html"},
-    "he.encode": {"html"}, "he.escape": {"html"}, "lodash.escape": {"html"}, "lodash-es.escape": {"html"},
-    "validator.escape": {"html"}, "_.escape": {"html"},
-}
-PARTIAL_METHODS = {"sanitize": {"html"}, "escapeLiteral": {"sql"}, "escapeIdentifier": {"sql"},
-                   "escapeId": {"sql"}, "filterXSS": {"html"}}
-EXITS = {"process.exit", "process.abort"}
-ROUTE_FILE = re.compile(r"(?:^|/)app/(?:.+/)?route\.[cm]?[jt]sx?$")
-API_FILE = re.compile(r"(?:^|/)pages/api/")
-PAGE_FILE = re.compile(r"(?:^|/)pages/")
-HANDLERS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-
-
 class TooLong(Exception):
     """One function asked for too much work (or the time is over): its summary stays as it was."""
 
@@ -259,9 +136,11 @@ class TooLong(Exception):
 
 
 class Resolver:
-    """Finds the file of `import "./x"` or of an alias of tsconfig.json (`@utils/x`)."""
+    """Finds the file of `import "./x"` or of an alias of tsconfig.json (`@utils/x`). `versioni`: pacchetto -> versione
+    principale scritta nei package.json del progetto."""
 
-    def __init__(self, files: Iterable[str], configs: dict[str, dict] | None = None):
+    def __init__(self, files: Iterable[str], configs: dict[str, dict] | None = None, versioni: dict[str, int] | None = None):
+        self.versioni = versioni or {}
         self.files = set(files)
         self.configs = []  # (folder, baseUrl folder, [(prefix, suffix, targets)])
         for path, data in (configs or {}).items():
@@ -345,6 +224,7 @@ def lib_name(spec: str) -> str:
 class Analysis:
     def __init__(self, files: dict[str, dict], resolver: Resolver | None = None):
         self.resolver = resolver or Resolver(files)
+        self.versioni = self.resolver.versioni
         self.modules: dict[str, Module] = {}
         self.functions: dict[str, Function] = {}
         self.classes: dict[str, Class] = {}
@@ -353,6 +233,9 @@ class Analysis:
         self.exports: dict[tuple, Value] = {}
         self.seeds: dict[tuple, Value] = {}
         self.hits: dict[tuple, tuple] = {}
+        self.dopo: dict[tuple, Debole] = {}     # (operazione, file, riga) -> il controllo che arriva dopo
+        self.classi_per_nome: dict[tuple[str, str], str] = {}
+        self._per_nome: dict[tuple[str, str], list[str]] | None = None
         self.changed: set[tuple] = set()
         self.reads: dict[str, set] = {}
         self.wanted: set[str] = set()
@@ -365,20 +248,25 @@ class Analysis:
         self.steps = 0
         handlers: list[Function] = []
         for path, data in files.items():
-            mod = Module(path, data.get("b") or [])
+            mod = Module(path, data.get("b") or [], direttive=data.get("d") or [])
             self.modules[path] = mod
             for i, f in enumerate(data.get("f") or []):
-                name, flags, parent, cls, kind, static, params, body, line = f
+                name, flags, parent, cls, kind, static, params, body, line, *altro = f
                 fid = f"{path}#{i}"
                 self.functions[fid] = Function(
                     fid, mod, name, bool(flags & 2), f"{path}#{parent}" if parent >= 0 else None,
-                    f"{path}#c{cls}" if cls >= 0 else None, kind or "", bool(static), params or [], body or [], line)
+                    f"{path}#c{cls}" if cls >= 0 else None, kind or "", bool(static), params or [], body or [], line,
+                    altro[0] if altro else None, bool(flags & 16))
                 if flags & 8 and parent < 0 and name:
                     handlers.append(self.functions[fid])
             for i, c in enumerate(data.get("c") or []):
                 self._class(f"{path}#c{i}", mod, c)
         for mod in self.modules.values():
             self._prepass(mod)
+        librerie = set().union(*(m.librerie for m in self.modules.values())) if self.modules else set()
+        self.mongo = bool(librerie & MONGO) and not librerie & MONGO_PULITO
+        self.pipe = any(imp[1] in ("@nestjs/common.ValidationPipe", "nestjs-zod.ZodValidationPipe")
+                        for m in self.modules.values() for imp in m.imports.values() if imp[0] == "lib")
         exported = {path: _exported_names(mod.body) for path, mod in self.modules.items()}
         for fn in handlers:
             # export function f(event: IpcMainInvokeEvent, ...): registered by ipcMain.handle somewhere, the other
@@ -400,17 +288,56 @@ class Analysis:
                     table[m[1]] = fid
             elif m[0] == "f" and m[1]:
                 (cls.static_fields if m[3] else cls.fields).append((m[1], m[4]))
+                if len(m) > 5 and m[5]:
+                    cls.tipi[m[1]] = m[5]
             elif m[0] == "sb":
                 cls.blocks.append(m[1])
         self.classes[cid] = cls
+        if name:
+            self.classi_per_nome.setdefault((mod.path, name), cid)
+
+    def classe_di(self, nome: str | None, mod: Module, passi: int = 0) -> str | None:
+        """La classe del progetto con quel nome, vista da un file (anche importata solo come tipo)."""
+        if not nome or passi > 5:
+            return None
+        if (mod.path, nome) in self.classi_per_nome:
+            return self.classi_per_nome[(mod.path, nome)]
+        imp = mod.imports.get(nome)
+        dove = (imp[1], imp[2]) if imp and imp[0] == "mod" else mod.tipi.get(nome) or mod.reexports.get(nome)
+        if dove and dove[0] in self.modules:
+            altro = self.modules[dove[0]]
+            if dove[1] == "default":
+                nomi = [st[3] or st[2][0] for st in altro.body if st[0] == "expdef" and st[2] and st[2][0] == "class"]
+                return self.classi_per_nome.get((altro.path, nomi[0])) if nomi else None
+            return self.classe_di(dove[1], altro, passi + 1)
+        return next((c for t in mod.star if t in self.modules and (c := self.classe_di(nome, self.modules[t], passi + 1))), None)
+
+    def metodo_unico(self, nome: str, vicino: Module) -> str | None:
+        """Il metodo con quel nome, se ce n'e' uno solo nello stesso file o nel progetto e il nome non e' di quelli che
+        hanno anche i testi, le liste o le librerie: serve quando l'oggetto arriva da un framework."""
+        if self._per_nome is None:
+            self._per_nome = {}
+            for f in self.functions.values():
+                if f.cls and f.kind == "method" and f.name and f.name not in NOMI_COMUNI:
+                    for dove in ("", f.module.path):
+                        self._per_nome.setdefault((dove, f.name), []).append(f.fid)
+        for dove in (vicino.path, ""):
+            trovati = self._per_nome.get((dove, nome), [])
+            if len(trovati) == 1:
+                return trovati[0]
+        return None
 
     def _prepass(self, mod: Module) -> None:
         """Imports and re-exports (fixed before running), and the handlers that frameworks call."""
         for st in mod.body:
             kind = st[0]
-            if kind == "imp":
+            if kind in ("imp", "impt"):
                 target = self.resolver.resolve(st[2], mod.path)
-                for local, imported in st[3]:
+                if target:
+                    mod.tipi.update({local: (target, imported) for local, imported in (st[3] if kind == "impt" else st[4] if len(st) > 4 else ())})
+                elif kind == "imp":
+                    mod.librerie.add(st[2].removeprefix("node:"))
+                for local, imported in st[3] if kind == "imp" else ():
                     if target:
                         mod.imports[local] = ("mod", target, imported)
                     else:
@@ -425,35 +352,71 @@ class Analysis:
                 target = self.resolver.resolve(st[2], mod.path)
                 if target:
                     mod.star.append(target)
+            else:
+                self._costanti_di(mod, st[2] if kind == "exp" else st)
         self._framework_seeds(mod)
 
+    def _costanti_di(self, mod: Module, st: Node) -> None:
+        """I `const` del file (e i nomi in maiuscolo), e i pacchetti caricati con require."""
+        for pat, init in st[2] if st and st[0] == "var" else ():
+            if pat and pat[0] == "id" and init and (st[3:] == ["const"] or pat[2].isupper()):
+                mod.costanti[pat[2]] = init
+            while init and init[0] in ("mem", "call") and init[2] and init[2][0] in ("mem", "call"):
+                init = init[2]
+            if init and init[0] == "mem":
+                init = init[2]
+            if init and init[0] == "call" and _dotted(init[2]) == "require" and init[3] and (spec := _text(init[3][0])):
+                mod.librerie.add(spec.removeprefix("node:"))
+
     def _framework_seeds(self, mod: Module) -> None:
-        """Next.js: GET/POST of app/**/route.ts, the default export of pages/api, getServerSideProps."""
+        """Le funzioni che chiama il framework: GET/POST di Next.js, SvelteKit e Astro, l'export predefinito di pages/api,
+        getServerSideProps, loader e action di Remix, le azioni del server, handler di una funzione nel cloud."""
+        web_params = Value({Source("web", M_("parametri dell'indirizzo (params)"), mod.path, 1): (frozenset({"nosql"}), ())})
+        rotta = Value(name=REQUEST, props={"params": web_params, "request": Value(name=REQUEST)})
+        for name, fid in self._esportate(mod):
+            fn = self.functions[fid]
+            primo = fn.params[0] if fn.params else None
+            if name in HANDLERS and primo:
+                if primo[0] == "opat" or SVELTE_FILE.search(mod.path):    # ({ request, params, url }) => ...
+                    self.seeds[(fid, 0)] = Value(props={**(rotta.props or {}), "url": web_params, "cookies": web_params})
+                else:
+                    self.seeds[(fid, 0)] = Value(name=REQUEST)
+                    self.seeds[(fid, 1)] = Value(web_params.labels, props={"params": web_params})
+            elif name == "default" and API_FILE.search(mod.path):
+                self.seeds[(fid, 0)] = Value(name=REQUEST)
+            elif name in ("getServerSideProps", "generateMetadata") and PAGE_FILE.search(mod.path):
+                self.seeds[(fid, 0)] = Value(web_params.labels, name="@nextctx")
+            elif name in ("loader", "action") and primo and "request" in _opat_keys(primo):
+                self.seeds[(fid, 0)] = rotta
+            elif name == "handler" and primo and _param_name(primo) in ("event", "evt", "_event"):
+                self.seeds[(fid, 0)] = Value(name=LAMBDA)
+            elif fn.azione or "use server" in mod.direttive:
+                src = Value({Source("web", M_("parametri di un'azione del server ({nome})", nome=name), mod.path, fn.line): (
+                    frozenset({FORZATO}), ())})
+                for k in range(min(len(fn.params), MAX_PARAMS)):
+                    self.seeds[(fid, k)] = src
+
+    def _esportate(self, mod: Module) -> list[tuple[str, str]]:
+        """Le funzioni che il file offre: (nome, funzione), con export di ESM e con exports.nome = di CommonJS."""
         def fid_of(node) -> str | None:
             return f"{mod.path}#{node[2]}" if node and node[0] == "fn" else None
 
-        route, api, page = ROUTE_FILE.search(mod.path), API_FILE.search(mod.path), PAGE_FILE.search(mod.path)
-        if not (route or api or page):
-            return
-        web_params = Value({Source("web", M_("parametri dell'indirizzo (params)"), mod.path, 1): (frozenset(), ())})
+        found: list[tuple[str, str]] = []
         for st in mod.body:
-            found: list[tuple[str, str]] = []
-            if st[0] == "exp" and st[2]:
-                d = st[2]
-                if d[0] == "fndecl" and d[3]:
-                    found.append((d[3], f"{mod.path}#{d[2]}"))
-                elif d[0] == "var":
-                    found += [(p[2], f) for p, init in d[2] if p and p[0] == "id" and (f := fid_of(init))]
-            elif st[0] == "expdef" and (f := fid_of(st[2])):
+            d = st[2] if st[0] in ("exp", "expr", "expdef") else None
+            if not d:
+                continue
+            if st[0] == "exp" and d[0] == "fndecl" and d[3]:
+                found.append((d[3], f"{mod.path}#{d[2]}"))
+            elif st[0] == "exp" and d[0] == "var":
+                found += [(p[2], f) for p, init in d[2] if p and p[0] == "id" and (f := fid_of(init))]
+            elif st[0] == "expdef" and d[0] == "obj":     # export default { async fetch(request, env) {...} }
+                found += [("GET", f) for p in d[2] if p[0] == "p" and p[1] == "fetch" and (f := fid_of(p[3]))]
+            elif st[0] == "expdef" and (f := fid_of(d)):
                 found.append(("default", f))
-            for name, fid in found:
-                if route and name in HANDLERS:
-                    self.seeds[(fid, 0)] = Value(name=REQUEST)
-                    self.seeds[(fid, 1)] = Value(web_params.labels, props={"params": web_params})
-                elif api and name == "default":
-                    self.seeds[(fid, 0)] = Value(name=REQUEST)
-                elif page and name in ("getServerSideProps", "generateMetadata"):
-                    self.seeds[(fid, 0)] = Value(web_params.labels, name="@nextctx")
+            elif st[0] == "expr" and d[0] == "assign" and (_dotted(d[3]) or "").startswith(("exports.", "module.exports.")) and (f := fid_of(d[4])):
+                found.append(((_dotted(d[3]) or "").rpartition(".")[2], f))
+        return found
 
     # ------------------------------------------------------------ fixed point
     def run(self, max_seconds: float = MAX_SECONDS) -> None:
@@ -520,14 +483,14 @@ class Analysis:
             if old is not None or new.labels or new.funcs or new.name or new.cls or new.ctor or new.props:
                 self.changed.add(fact)
 
-    def report(self, origin: Source, kind: str, path: str, line: int, trace: tuple) -> None:
+    def report(self, origin: Source, kind: str, path: str, line: int, trace: tuple, deboli: frozenset = frozenset()) -> None:
         sev = SEVERITY[kind].get(origin.who)
         if sev is None:
             return
         key = (kind, path, line)
         old = self.hits.get(key)
         if old is None or (sev.rank, -len(trace)) > (SEVERITY[kind][old[0].who].rank, -len(old[1])):
-            self.hits[key] = (origin, trace)
+            self.hits[key] = (origin, trace, deboli)
 
     def export_value(self, path: str, name: str, reads: set, depth: int = 0) -> Value:
         if depth > 8:
@@ -559,88 +522,15 @@ class Analysis:
 
 
 def _merge_env(envs: list[Env | None]) -> Env | None:
-    return merge_envs(envs, join)
+    out = merge_envs(envs, join)
+    if out is not None:  # `req.query.x` controllato su una strada sola: sulle altre vale ancora il valore di prima
+        vive = [e for e in envs if e is not None]
+        for n in [n for n in out if "." in n and any(n not in e for e in vive)]:
+            del out[n]
+    return out
 
 
-@dataclass
-class _Chiamata:
-    """Una chiamata a una libreria vista da library_callbacks, con cio' che le sue regole leggono."""
-    full: str
-    method: str | None
-    owner: Value | None
-    owner_node: Node
-    args: list[Value]
-    arg_nodes: list
-    line: int
-    env: Env
-    fn_args: list[int]
-    nome: str
-    first_text: str | None = field(init=False)
-    root: str | None = field(init=False)
-    oname: str | None = field(init=False)
-    out: dict[int, dict[int, Value]] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        self.first_text = _text(self.arg_nodes[0]) if self.arg_nodes else None
-        self.root = _root(self.owner_node) if self.owner_node else None
-        self.oname = self.owner.name if self.owner else None
-
-    def every(self, seed: dict[int, Value], start: int = 0) -> None:
-        for i in self.fn_args:
-            if i >= start:
-                self.out[i] = seed
-
-
-@dataclass(slots=True)
-class _Pozzo:
-    """Una chiamata fuori dal progetto vista da _sinks_of, con cio' che le sue regole leggono."""
-    full: str
-    method: str | None
-    owner: Value | None
-    owner_node: Node
-    args: list[Value]
-    arg_nodes: list
-    is_new: bool
-    first: Value = field(init=False)
-    short: str = field(init=False)
-    root: str | None = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.first = self.args[0] if self.args else Value()
-        self.short = _short(self.full)
-        self.root = _root(self.owner_node) if self.owner_node else None
-
-    def della_risposta(self) -> bool:
-        """Un metodo della risposta web: res.sendFile, reply.send, un parametro che riceve la risposta."""
-        return self.root in RESPONSE_NAMES or bool(self.owner and self.owner.name == RESPONSE)
-
-    def html_di_jquery(self) -> bool:
-        """$(...).html(x), jQuery.html(x)."""
-        return self.method == "html" and (self.root in ("$", "jQuery") or bool(
-            self.owner_node and self.owner_node[0] == "call" and _root(self.owner_node) in ("$", "jQuery")))
-
-
-@dataclass(slots=True)
-class _Risultato:
-    """Una chiamata fuori dal progetto vista da library_result, con cio' che le sue regole leggono."""
-    e: Node
-    full: str
-    method: str | None
-    owner: Value | None
-    args: list[Value]
-    cb: Value | None  # cio' che restituiscono le funzioni passate come argomento
-    line: int
-    short: str = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.short = _short(self.full)
-
-    def uniti(self) -> Value:
-        """Gli argomenti mescolati in un solo valore."""
-        return join(a.plain() for a in self.args)
-
-
-class Walker:
+class Walker(ControlliJS, OperazioniJS, LibrerieJS):
     """Walks one function (or the top level of a module). A nested function is walked inside the one that
     contains it (`parent`), seeing its variables; what it finds about their parameters goes in their summary."""
 
@@ -652,9 +542,7 @@ class Walker:
         self.returns = Value()
         self.loops: list[list[Env]] = []
         self.params: set[str] = set(parent.params) if parent else set()
-        self.relative: dict[str, str] = dict(parent.relative) if parent else {}
-        self.urls: dict[str, tuple[str, str | None]] = dict(parent.urls) if parent else {}
-        self.checks: dict[str, tuple[dict, dict]] = dict(parent.checks) if parent else {}
+        self.prepara(parent)
         self.stack: set[str] = set(parent.stack) if parent else set()
         self.top = fn is None
         if fn:
@@ -672,14 +560,39 @@ class Walker:
         env: Env = {}
         self._this(fn, env)
         for i, p in enumerate(fn.params[:MAX_PARAMS]):
-            v = Value() if _safe_param(p) else _param_value(p, i)
-            self.bind_param(p, join([v, self.seed(fn.fid, i)]), env)
+            self.bind_param(p, join([_param_value(p, i), self._dichiarato(fn, i), self.seed(fn.fid, i)]), env)
         env["arguments"] = join(env.get(_param_name(p) or "", Value()) for p in fn.params)
-        self.block(fn.body, env, hoist=True)
+        fine = self.block(fn.body, env, hoist=True)
+        if fine is not None:
+            self.verita(None, fine)
         self.summary.returns = self.returns
         if self.summary.key() != fn.summary.key():
             fn.summary = self.summary
             self.an.changed.add(("function", fn.fid))
+
+    def _dichiarato(self, fn: Function, i: int) -> Value:
+        """Cio' che i decoratori e il tipo dicono di un parametro: `@Query('q') q`, `private servizio: Servizio`."""
+        p = ((fn.dichiarato or {}).get("p") or [])
+        if i >= len(p):
+            return Value()
+        decoratori, tipo = p[i]
+        classe = self.an.classe_di(tipo, fn.module)
+        for nome, testo, altri in decoratori:
+            imp = fn.module.imports.get(nome)
+            if nome is None or not imp or imp[0] != "lib" or not imp[1].startswith(DECORATORI_LIB):
+                continue
+            if nome in ("Req", "Request", "request"):
+                return Value(name=REQUEST)
+            if nome in ("Res", "Response", "response"):
+                return Value(name=RESPONSE)
+            if nome in DECORATORI:
+                if CONVERTONO & set(altri):
+                    return Value()
+                prove = {"nosql"} if nome in DECORATORI_TESTO or (self.an.pipe and classe) else set()
+                prove |= set() if self.an.pipe or altri[0 if testo is None else 1:] else {FORZATO}
+                cosa = M_("parametro della richiesta (@{nome})", nome=nome + (f"('{testo}')" if testo else "()"))
+                return self._src("web", cosa, fn.line, frozenset(prove))
+        return Value(cls=classe) if classe and self.an.classes[classe].methods else Value()
 
     def _this(self, fn: Function, env: Env) -> None:
         if fn.cls:
@@ -704,12 +617,18 @@ class Walker:
         elif not fn.arrow:
             inner.pop("this", None)
         for i, p in enumerate(fn.params[:MAX_PARAMS]):
-            v = Value() if _safe_param(p) else join([seeds.get(i), self.seed(fid, i)])
-            child.bind_param(p, v, inner)
+            v = join([seeds.get(i), self.seed(fid, i)])
+            child.bind_param(p, self._promesso(v, p, fn.line) if _safe_param(p) else v, inner)
         if not fn.arrow:
             inner["arguments"] = join(inner.get(_param_name(p) or "", Value()) for p in fn.params)
         child.block(fn.body, inner, hoist=True)
         return child.returns
+
+    def _promesso(self, v: Value, p: Node, riga: int) -> Value:
+        """Un valore passato a un parametro dichiarato `number` o `"asc" | "desc"`: ci si fida, tranne quando il dato arriva da
+        fuori senza che nessuno lo abbia controllato (`req.body.n`, `x as number`)."""
+        nota = debole("tipo-dichiarato", self.mod.path, riga)
+        return Value({o: (c | {nota}, t) for o, (c, t) in v.labels.items() if FORZATO in c})
 
     def bind_param(self, p: Node, v: Value, env: Env) -> None:
         if not p:
@@ -759,39 +678,34 @@ class Walker:
         for pat, init in s[2]:
             v = self.eval(init, env) if init else Value()
             self.bind(pat, v, env, init, declare=True)
-            self._track(pat, init, env)
+            self._track(pat, init, env, s[3:] == ["const"])
+            if init and init[0] in ("call", "await"):
+                self.dopo_chiamata(init, env)
         return env
 
     def _s_expr(self, s, env: Env) -> Env | None:
         e = s[2]
         self.eval(e, env)
-        if e and e[0] == "call":
-            callee = self.callee_name(e[2], env)
-            if callee in EXITS:
+        chiamata = e[2] if e and e[0] == "await" else e
+        if chiamata and chiamata[0] == "call":
+            if EXITS & {self.callee_name(chiamata[2], env), _dotted(chiamata[2])}:
                 return None
+            self.dopo_chiamata(chiamata, env, ignorata=True)
         return env
 
     def _s_ret(self, s, env: Env) -> Env | None:
         v = self.eval(s[2], env) if s[2] else Value()
         self.returns = join([self.returns, v])
-        if self.parent is None and self.fn is not None and s[2] is not None:
-            self._truth(s[2], env)
+        if v.html and v.labels and self._pagina_di_nest():
+            self.sink_value("html", v, s[1])
+        self.verita(s[2], env)
         return None
 
-    def _truth(self, e: Node, env: Env) -> None:
-        """`return <check on the parameters>`: what the caller learns when the result is true (isSafePath(p))."""
-        if e[0] == "lit" and len(e) > 2 and not e[2]:
-            return  # return false / null: nothing proven
-        after = self._apply(env, self.guards(e, env)[0])
-        found = {}
-        for i, p in enumerate((self.fn.params if self.fn else [])[:MAX_PARAMS]):
-            name = p[2] if p and p[0] == "id" else None
-            if name is None or name not in after:
-                continue
-            label = after[name].labels.get(Param(str(i)))
-            found[str(i)] = label[0] if label else ALL
-        old = self.summary.truth
-        self.summary.truth = found if old is None else {k: old[k] & found[k] for k in old if k in found}
+    def _pagina_di_nest(self) -> bool:
+        """Il testo restituito da un metodo con @Get() o @Post() di NestJS e' la pagina."""
+        m = (self.fn.dichiarato or {}).get("m") if self.fn else None
+        return bool(m) and any(d[0] in ROTTE_DECORATE and (self.mod.imports.get(d[0]) or ("", ""))[1].startswith("@nestjs/") for d in m or ())
+
 
     def _s_throw(self, s, env: Env) -> Env | None:
         self.eval(s[2], env)
@@ -799,9 +713,13 @@ class Walker:
 
     def _s_if(self, s, env: Env) -> Env | None:
         self.eval(s[2], env)
-        yes, no = self.guards(s[2], env)
-        return _merge_env([self.block(s[3], self._apply(env, yes)),
-                           self.block(s[4], self._apply(env, no)) if s[4] is not None else self._apply(env, no)])
+        yes, no = self.prove_di(s[2], env)
+        si = self.block(s[3], self._apply(env, yes))
+        altro = self.block(s[4], self._apply(env, no)) if s[4] is not None else self._apply(env, no)
+        out = _merge_env([si, altro])
+        if out is not None and si is not None and altro is not None:
+            self._solo_un_ramo({**no, **yes}, s[1], out)
+        return out
 
     def _s_block(self, s, env: Env) -> Env | None:
         return self.block(s[2], env)
@@ -856,7 +774,8 @@ class Walker:
 
     def _s_switch(self, s, env: Env) -> Env | None:
         self.eval(s[2], env)
-        name = self.checked(s[2])
+        self.riga = s[1]
+        name = self.soggetto(s[2], env)
         self.loops.append([])
         ends: list[Env | None] = []
         fall: Env | None = None
@@ -867,8 +786,8 @@ class Walker:
                 has_default = True
             else:
                 self.eval(test, inner)
-                if name and _constant(test) and not _empty(test):
-                    inner = self._apply(inner, self._url_part(name, s[2], ALL) or {name: (ALL, s[2])})
+                if _constant(test) and not _empty(test):
+                    inner = self._apply(inner, self._su_soggetto(name, ALL))
             merged = _merge_env([inner, fall]) if fall is not None else inner
             fall = self.block(body, merged)
         ends.append(fall)
@@ -958,58 +877,6 @@ class Walker:
         elif kind == "mem":
             self.assign_member(pat, v, env)
 
-    def _track(self, pat: Node, init: Node, env: Env) -> None:
-        """Remember `rel = path.relative(a, b)`, the parts of `new URL(x)` and `ok = <check>` for the checks
-        that follow."""
-        if not pat or not init:
-            return
-        if pat[0] == "id":
-            self._track_check(pat[2], init, env)
-            if init[0] == "call":
-                self._track_call(pat[2], init, env)
-            elif init[0] == "mem":
-                self._track_url_member(pat[2], init, env)
-        elif pat[0] == "opat" and init[0] == "call":
-            self._track_url_fields(pat, init, env)
-
-    def _track_check(self, name: str, init: Node, env: Env) -> None:
-        """ok = <controllo>: poi `if (ok)` vale quanto il controllo."""
-        self.checks.pop(name, None)
-        if init[0] in ("bin", "log", "un", "call"):
-            found = self.guards(init, env)
-            if found[0] or found[1]:
-                self.checks[name] = found
-
-    def _track_call(self, name: str, init: Node, env: Env) -> None:
-        """rel = path.relative(base, x); u = new URL(x)."""
-        callee = self.callee_name(init[2], env) or ""
-        if callee.endswith("path.relative") and len(init[3]) > 1:
-            target = self.checked(init[3][1])
-            if target:
-                self.relative[name] = target
-        if callee == "URL" and init[4] and init[3]:
-            src = self.checked(init[3][0])
-            if src:
-                self.urls[name] = (src, None)
-
-    def _track_url_fields(self, pat: Node, init: Node, env: Env) -> None:
-        """const { hostname, protocol } = new URL(x)."""
-        if not (self.callee_name(init[2], env) == "URL" and init[4] and init[3]):
-            return
-        src = self.checked(init[3][0])
-        for prop in pat[2]:
-            if src and prop[0] == "pp" and prop[1] and prop[3] and prop[3][0] == "id":
-                self.urls[prop[3][2]] = (src, prop[1])
-
-    def _track_url_member(self, name: str, init: Node, env: Env) -> None:
-        """host = new URL(x).hostname."""
-        inner = init[2]
-        if not (init[3] and inner and inner[0] == "call"):
-            return
-        if self.callee_name(inner[2], env) == "URL" and inner[4] and inner[3]:
-            src = self.checked(inner[3][0])
-            if src:
-                self.urls[name] = (src, init[3])
 
     def assign_member(self, target: Node, v: Value, env: Env) -> None:
         _, line, obj, key, comp = target
@@ -1022,6 +889,9 @@ class Walker:
         if comp is not None and obj[0] == "mem" and obj[4] is not None and not self._proto_guard():
             # obj[a][b] = v: con a = "__proto__" la scrittura finisce in Object.prototype
             self.sink_value("prototype", self.eval(obj[4], env), line)
+        elif comp is not None and v.labels and self._unione_ricorsiva() and not self._proto_guard():
+            # unisci(a[k], b[k]) che richiama se stessa e scrive a[k] = b[k]: con k = "__proto__" si finisce li'
+            self.sink_value("prototype", self.eval(comp, env), line)
         self._assegna_pozzi(obj, key, dotted, root, v, env, line)
         if key == "onmessage" and v.funcs:
             owner = self.eval(obj, env)
@@ -1070,12 +940,21 @@ class Walker:
             self.an.proto_guard[chiave] = bool(PROTO_GUARD.search(json.dumps(corpo)))
         return self.an.proto_guard[chiave]
 
+    def _unione_ricorsiva(self) -> bool:
+        """La funzione richiama se stessa passando `a[k]`: scende negli oggetti con le chiavi del dato."""
+        if self.fn is None or not self.fn.name:
+            return False
+        chiave = -id(self.fn.body)
+        if chiave not in self.an.proto_guard:
+            self.an.proto_guard[chiave] = _richiama(self.fn.body, self.fn.name)
+        return self.an.proto_guard[chiave]
+
     def _store(self, cls: str, key: str, v: Value) -> None:
         self.an.merge_into(self.an.attrs, (cls, key), v, ("attr", cls, key))
         for o, (clean, _) in v.labels.items():
             if isinstance(o, Param):
                 k = (o.name, cls, key)
-                self.summary.stores[k] = self.summary.stores.get(k, ALL) & clean
+                self.summary.stores[k] = comuni(self.summary.stores[k], clean) if k in self.summary.stores else clean
 
     def absorb(self, container: Node, v: Value, env: Env, key: str | None = None) -> None:
         """`container` now also holds `v` (obj.x = v, obj[k] = v, list.push(v))."""
@@ -1124,221 +1003,6 @@ class Walker:
             self.block(body, dict(inner))
         return Value(ctor=cid)
 
-    # ---------------------------------------------------------------- guards
-    def guards(self, test: Node, env: Env) -> tuple[dict, dict]:
-        """Variables proven valid when the test is true / false: name -> (operations, node)."""
-        if not test:
-            return {}, {}
-        k = test[0]
-        if k == "id" and test[2] in self.checks:
-            return self.checks[test[2]]
-        if k == "un" and test[2] == "!":
-            yes, no = self.guards(test[3], env)
-            return no, yes
-        if k == "log" and test[2] in ("&&", "||"):
-            conj = test[2] == "&&"
-            first, second = self.guards(test[3], env), self.guards(test[4], env)
-            i = 0 if conj else 1  # the side where both parts hold
-            both = dict(first[i])
-            for n, (kinds, node) in second[i].items():
-                both[n] = (both[n][0] | kinds, node) if n in both else (kinds, node)
-            j = 1 - i
-            either = {n: (first[j][n][0] & second[j][n][0], first[j][n][1]) for n in first[j] if n in second[j]}
-            return (both, either) if conj else (either, both)
-        found = None
-        if k == "bin":
-            found = self._guards_compare(test, env)
-        elif k == "call":
-            found = self._guards_call(test, env)
-        return found or ({}, {})
-
-    def _guards_compare(self, test: Node, env: Env):
-        op, left, right = test[2], test[3], test[4]
-        if op == "in":
-            name = self.checked(left)
-            return ({name: (ALL, left)}, {}) if name else None
-        if op not in ("===", "==", "!==", "!="):
-            return None
-        if left and left[0] == "un" and left[2] == "typeof":
-            name = self.checked(left[3])
-            if name and _text(right) in ("number", "boolean", "bigint", "undefined"):
-                found = {name: (ALL, left[3])}
-                return (found, {}) if op in ("===", "==") else ({}, found)
-            return None
-        if _constant(left) and not _constant(right):
-            left, right = right, left
-        name = self.checked(left)
-        if not name or _empty(right):
-            return None
-        if not _constant(right):  # equal to a value computed by the program from its own data
-            if not right or right[0] not in ("id", "mem", "call") or _has_function(right):
-                return None
-            other = self.eval(right, env)
-            if other.name or any(isinstance(o, Source) for o in other.labels):
-                return None
-        found = self._url_part(name, left, ALL) or {name: (ALL, left)}
-        return (found, {}) if op in ("===", "==") else ({}, found)
-
-    def _guards_call(self, test: Node, env: Env):
-        callee, args = test[2], test[3]
-        if callee[0] == "mem" and (callee[2][0] == "this" or self.eval(callee[2], env).cls):
-            proven = self._truth_of(callee, args, env)
-            if proven:
-                return proven, {}
-        if callee[0] == "mem":
-            return self._guards_method(callee[3], callee[2], args[0] if args else None, env)
-        return self._guards_function(callee, args, env)
-
-    def _guards_method(self, method: str | None, owner_node: Node, first: Node, env: Env):
-        """x.includes(...), re.test(x), x.match(re), x.startsWith(...), validator.isInt(x), validator.isEmail(x).
-        Senza argomenti non si prova niente."""
-        if first is None:
-            return None
-        if method in ("includes", "has"):
-            return self._guards_includes(owner_node, first, env)
-        if method in ("test", "exec"):
-            return self._guards_regex_test(owner_node, first, env)
-        if method == "match":
-            name = self.checked(owner_node)
-            kinds = self._regex_kinds(first, env)
-            return ({name: (kinds, owner_node)}, {}) if name and kinds else None
-        if method == "startsWith":
-            return self._guards_starts_with(owner_node, first)
-        if method in VALIDATOR_CALLS or (method == "validate" and _root(owner_node) in ("uuid", "uuidValidate")):
-            name = self.checked(first)
-            return ({name: (ALL, first)}, {}) if name else None
-        if method == "isEmail":
-            name = self.checked(first)
-            return ({name: (frozenset({"path"}), first)}, {}) if name else None
-        return None
-
-    def _guards_includes(self, owner_node: Node, first: Node, env: Env):
-        name = self.checked(first)
-        owner = self.eval(owner_node, env)
-        if name and not owner.labels:  # a list written in the program: an allowlist
-            return self._url_part(name, first, ALL) or {name: (ALL, first)}, {}
-        own = self.checked(owner_node)
-        if own and ".." in (_text(first) or ""):
-            return {}, {own: (frozenset({"path"}), owner_node)}
-        return None
-
-    def _guards_regex_test(self, owner_node: Node, first: Node, env: Env):
-        name = self.checked(first)
-        kinds = self._regex_kinds(owner_node, env)
-        if name and not kinds and self._host_regex(owner_node, env):
-            host = self._url_part(name, first, frozenset({"url", "redirect", "external"}))
-            return (host, {}) if host else None
-        return ({name: (kinds, first)}, {}) if name and kinds else None
-
-    def _guards_starts_with(self, owner_node: Node, first: Node):
-        name = self.checked(owner_node)
-        if not name:
-            return None
-        if name in self.relative and (_text(first) or "").startswith(".."):
-            target = self.relative[name]
-            return {}, {name: (frozenset({"path"}), owner_node), target: (frozenset({"path"}), None)}
-        return self._url_part(name, owner_node, _prefix_kinds(_text(first))) or {
-            name: (_prefix_kinds(_text(first)), owner_node)}, {}
-
-    def _guards_function(self, callee: Node, args: list, env: Env):
-        """isFinite(x), Number.isInteger(x), isNaN(x), o una funzione del progetto che controlla i parametri."""
-        proven = self._truth_of(callee, args, env)
-        if proven:
-            return proven, {}
-        fname = _dotted(callee)
-        first = args[0] if args else None
-        name = self.checked(first) if first is not None else None
-        if not name:
-            return None
-        if fname in ("isFinite", "Number.isFinite", "Number.isInteger", "Number.isSafeInteger", "isUUID", "isUuid",
-                     "uuidValidate", "validateUUID"):
-            return {name: (ALL, first)}, {}
-        if fname in ("isNaN", "Number.isNaN"):
-            return {}, {name: (ALL, first)}
-        return None
-
-    def _truth_of(self, callee: Node, args: list, env: Env) -> dict:
-        """A call to a project function that checks its parameters (see _truth)."""
-        if not (_dotted(callee) or (callee and callee[0] == "mem" and callee[2] and callee[2][0] == "this")):
-            return {}
-        funcs = self.eval(callee, env).funcs
-        found: dict | None = None
-        for fid in sorted(funcs):
-            self.reads.add(("function", fid))
-            truth = self.an.functions[fid].summary.truth or {}
-            mine = {}
-            for k, kinds in truth.items():
-                i = int(k)
-                name = self.checked(args[i]) if i < len(args) and args[i] is not None else None
-                if name and kinds:
-                    mine[name] = (kinds, args[i])
-            found = mine if found is None else {n: (found[n][0] & v[0], v[1]) for n, v in mine.items() if n in found}
-        return found or {}
-
-    def _url_part(self, name: str, node: Node, kinds: frozenset) -> dict | None:
-        """A check on the protocol or the host of `new URL(x)` is a check on `x`."""
-        src = part = None
-        if name in self.urls and self.urls[name][1]:
-            src, part = self.urls[name]
-        elif "." in name:
-            base, _, attr = name.rpartition(".")
-            if base in self.urls and self.urls[base][1] is None:
-                src, part = self.urls[base][0], attr
-        if not src or not part:
-            return None
-        allowed = {"protocol": {"external"}, "hostname": {"url", "redirect", "external"},
-                   "host": {"url", "redirect", "external"}, "origin": {"url", "redirect", "external"}}.get(part)
-        if not allowed:
-            return None
-        found = {name: (kinds, node), src: (frozenset(allowed) & kinds, None)}
-        base = name.rpartition(".")[0]
-        if base in self.urls and self.urls[base][1] is None:
-            found[base] = (frozenset(allowed) & kinds, None)  # the URL object itself (u.toString(), u.href)
-        return found
-
-    def _host_regex(self, node: Node, env: Env) -> bool:
-        """`/(^|\\.)example\\.com$/.test(u.hostname)`: the host name ends with a fixed domain."""
-        pattern = node[2] if node and node[0] == "re" else None
-        if pattern is None:
-            v = self.eval(node, env) if node else Value()
-            pattern = v.name[7:].rpartition("/")[0] if v.name and v.name.startswith("@regex:") else None
-        return bool(pattern) and bool(re.search(r"\\\.[a-z]{2,}\)?\$$", pattern or ""))
-
-    def _regex_kinds(self, node: Node, env: Env) -> frozenset:
-        pattern = flags = None
-        if node and node[0] == "re":
-            pattern, flags = node[2], node[3]
-        else:
-            v = self.eval(node, env) if node else Value()
-            if v.name and v.name.startswith("@regex:"):
-                pattern, _, flags = v.name[7:].rpartition("/")
-        if pattern is None or "m" in (flags or ""):
-            return frozenset()
-        if re.match(r"\^\(?https\??(?:\|http)?\)?:\\/\\/", pattern):
-            return frozenset({"external"})  # /^https?:\/\//: a web address, not file:// or another protocol
-        return _anchored_kinds(pattern)
-
-    def checked(self, node: Node) -> str | None:
-        """The variable (or chain of members) a test talks about: x, x.trim(), req.query.mode."""
-        if not node:
-            return None
-        if node[0] == "call" and node[2] and node[2][0] == "mem" and node[2][3] in (
-                "toLowerCase", "toUpperCase", "trim", "normalize", "toString", "trimStart", "trimEnd"):
-            return self.checked(node[2][2])
-        if node[0] == "call" and node[2] and node[2][0] == "id" and node[2][2] == "String" and node[3]:
-            return self.checked(node[3][0])
-        return _dotted(node)
-
-    def _apply(self, env: Env, valid: dict) -> Env:
-        if not valid:
-            return env
-        out = dict(env)
-        for name, (kinds, node) in valid.items():
-            if name in out:
-                out[name] = out[name].cleaned(kinds)
-            elif node is not None and node[0] == "mem":
-                out[name] = self.eval(node, env).cleaned(kinds)
-        return out
 
     # ------------------------------------------------------------ expressions
     def eval(self, e: Node, env: Env) -> Value:
@@ -1380,23 +1044,21 @@ class Walker:
         return Value(name=f"@regex:{e[2]}/{e[3]}")
 
     def _e_tpl(self, e, env: Env) -> Value:
-        quasis, exprs = e[2], e[3]
-        values = [self.eval(x, env).plain() for x in exprs]
-        text = "".join(q + (" x " if i < len(exprs) else "") for i, q in enumerate(quasis))
-        return self.composed(join(values) if values else Value(), text)
+        self.riga = e[1]
+        return self.componi(self._pezzi(e, env))
 
-    def composed(self, v: Value, text: str) -> Value:
-        sql, html = v.sql or bool(SQL_TEXT.search(text)), v.html or bool(HTML_TEXT.search(text))
-        v = Value(dict(v.labels), sql=sql, html=html)
-        lead = text.lstrip()
-        host = re.match(r"(?:https?|wss?)://([^/\s?#]*)[/?#]", lead)
-        if host and " x " not in host.group(1) and host.group(1):
-            return v.cleaned({"url", "redirect", "external"})
-        if re.match(r"(?:https?|wss?|mailto|tel):", lead):
-            return v.cleaned({"external"})
-        if re.match(r"/[^/\\\s]", lead):
-            return v.cleaned({"redirect"})
-        return v
+    def _pezzi(self, e, env: Env) -> list[str | Value]:
+        """I pezzi di `a${x}b` e di "a" + x + "b", in fila: i testi scritti nel codice e i valori."""
+        if e and e[0] == "bin" and e[2] == "+":
+            return [*self._pezzi(e[3], env), *self._pezzi(e[4], env)]
+        if e and e[0] == "tpl":
+            out: list[str | Value] = []
+            for i, q in enumerate(e[2]):
+                out += [q, *self._pezzi(e[3][i], env)] if i < len(e[3]) else [q]
+            return out
+        testo = self.testo_di(e)
+        return [testo] if testo is not None else [self.eval(e, env)]
+
 
     def _e_tag(self, e, env: Env) -> Value:
         tag, tpl = e[2], e[3]
@@ -1408,22 +1070,23 @@ class Walker:
         if last in ("sql", "SQL", "fragment", "raw_sql") or name.endswith("Prisma.sql"):
             return join(exprs).cleaned({"sql"}) if exprs else Value()
         if last in ("html", "svg", "css"):
-            return join(exprs).cleaned({"html"}) if exprs else Value()
+            return join(exprs).cleaned({"html", "nosql"}) if exprs else Value()
         if name == "String.raw" and tpl:
             return self._e_tpl(tpl, env)
         self.eval(tag, env)
         return join(exprs)
 
     def _e_bin(self, e, env: Env) -> Value:
-        op = e[2]
-        left, right = self.eval(e[3], env), self.eval(e[4], env)
-        if op != "+":
-            return Value()  # comparisons and arithmetic: a boolean or a number
-        return self.composed(join([left.plain(), right.plain()]), _leading_text(e[3]) + " x ")
+        if e[2] == "+":
+            self.riga = e[1]
+            return self.componi(self._pezzi(e, env))
+        self.eval(e[3], env)
+        self.eval(e[4], env)
+        return Value()  # comparisons and arithmetic: a boolean or a number
 
     def _e_log(self, e, env: Env) -> Value:
         left = self.eval(e[3], env)
-        yes, no = self.guards(e[3], env)
+        yes, no = self.prove_di(e[3], env)
         if e[2] == "&&":
             return self.eval(e[4], self._apply(env, yes))
         return join([left, self.eval(e[4], self._apply(env, no))])
@@ -1434,7 +1097,7 @@ class Walker:
 
     def _e_cond(self, e, env: Env) -> Value:
         self.eval(e[2], env)
-        yes, no = self.guards(e[2], env)
+        yes, no = self.prove_di(e[2], env)
         return join([self.eval(e[3], self._apply(env, yes)), self.eval(e[4], self._apply(env, no))])
 
     def _e_assign(self, e, env: Env) -> Value:
@@ -1442,7 +1105,7 @@ class Walker:
         v = self.eval(value, env)
         if op in ("+=", "||=", "??=", "&&="):
             old = self.eval(target, env) if target and target[0] in ("id", "mem") else Value()
-            v = join([old, v]) if op != "+=" else self.composed(join([old.plain(), v.plain()]), " x ")
+            v = join([old, v]) if op != "+=" else self.componi([old, v])
         elif op != "=":
             v = Value()
         self.bind(target, v, env)
@@ -1610,9 +1273,10 @@ class Walker:
         """La richiesta web di Express (req, request) e di Koa (ctx, context), anche come parametro qualunque."""
         request_like = name == REQUEST or (root in ("req", "request") and root in self.params and not owner.cls)
         if request_like and key:
-            if key in REQ_ATTRS:
-                return self._src("web", M_("richiesta web ({codice})", codice=text or "req." + key), line)
-            if key == "request":
+            if key in REQ_ATTRS and not (key == "header" and name == REQUEST and root == "c"):
+                prove = frozenset({"nosql"}) if key in SOLO_TESTI else frozenset({FORZATO}) if key == "body" else frozenset()
+                return self._src("web", M_("richiesta web ({codice})", codice=text or "req." + key), line, prove)
+            if key in ("request", "req"):
                 return Value(name=REQUEST)
         if root in ("ctx", "context") and root in self.params and key and not owner.cls:
             if key == "request" or key == "req":
@@ -1627,14 +1291,17 @@ class Walker:
             return self._src("web", M_("richiesta web ({codice})", codice=text or "context." + key), line)
         if name == "@nextctx" and key == "req":
             return Value(name=REQUEST)
+        if name == LAMBDA and key in EVENTO_LAMBDA:
+            prove = frozenset({FORZATO}) if key == "body" else frozenset({"nosql"})
+            return self._src("web", M_("richiesta web ({codice})", codice=text or "event." + key), line, prove)
         if name == MSGEVENT and key == "data":
             return self._src("page", M_("messaggio da un'altra finestra (postMessage)"), line)
         if name == "@router" and key in ("query", "asPath"):
             return self._src("page", M_("indirizzo della pagina ({codice})", codice=f"router.{key}"), line)
         return None
 
-    def _src(self, who: str, what: str, line: int) -> Value:
-        return Value({Source(who, what, self.mod.path, line): (frozenset(), ())})
+    def _src(self, who: str, what: str, line: int, prove: frozenset = frozenset()) -> Value:
+        return Value({Source(who, what, self.mod.path, line): (prove, ())})
 
     def _instance_attr(self, owner: Value, key: str, line: int) -> Value:
         cls = owner.cls or ""
@@ -1644,6 +1311,8 @@ class Walker:
             if (name, key) in self.an.attrs:
                 seen.append(self.an.attrs[(name, key)])
             c = self.an.classes[name]
+            if (name, key) not in self.an.attrs and (tipo := self.an.classe_di(c.tipi.get(key), c.module)):
+                seen.append(Value(cls=tipo))      # @Inject() servizio: Servizio
             if key in c.getters:
                 v, _ = self.apply(c.getters[key], line, [], {}, this=owner)
                 seen.append(v)
@@ -1724,6 +1393,9 @@ class Walker:
             return self._require(arg_nodes, args, line)
         if method in ("call", "apply", "bind") and owner is not None and owner.funcs:
             return self._call_apply_bind(method, owner, args, line, env)
+        if method and not fval.funcs and owner is not None and self._senza_classe(owner, owner_node):
+            unico = self.an.metodo_unico(method, self.mod)
+            fval = Value(funcs=frozenset({unico})) if unico else fval
         progetto = self._call_project(e, fval, owner, method, args, deferred, spread_at, env)
         if progetto is None:
             seeds = self._call_outside(e, fval, owner, owner_node, method, args, spread_at, env)
@@ -1733,6 +1405,12 @@ class Walker:
         if progetto is not None:
             return join(progetto[0])
         return self.library_result(e, full, method, owner, args, returns, line, env)
+
+    def _senza_classe(self, owner: Value, nodo: Node) -> bool:
+        """Un oggetto ricevuto da fuori della funzione (`this.servizio`, un parametro) di cui non si sa la classe."""
+        ricevuto = nodo and (nodo[0] == "mem" and nodo[2] and nodo[2][0] == "this" or nodo[0] == "id" and nodo[2] in self.params)
+        return bool(ricevuto) and not (owner.name or owner.cls or owner.ctor or owner.funcs or owner.props) and all(
+            isinstance(o, Param) for o in owner.labels)
 
     def _callee_value(self, callee: Node, line: int, env: Env) -> tuple[Value, Value | None, Node, str | None]:
         """Cosa si chiama: il valore della funzione e, per obj.metodo(...), l'oggetto, il suo nodo e il metodo."""
@@ -1778,8 +1456,9 @@ class Walker:
                 v, cb = self.apply(fid, line, args, deferred, this=owner, spread_at=spread_at)
                 result.append(v)
                 self._callbacks_from_summary(cb, args, deferred, seeds, line, env)
-            if HTML_HELPER.match((method or _dotted(callee) or "").split(".")[-1]):
-                result = [join(result).cleaned({"html"})]
+            if HTML_HELPER.match((method or _dotted(callee) or "").split(".")[-1]):   # il nome vale, se il corpo non dice altro
+                result = [join(result).prove(lambda c: c if "html" in c or any("html" in d.tipi for d in note(c)) else
+                                             unite(c, frozenset({"html", SOLO_TESTO})))]
         if fval.ctor and is_new:
             result.append(self._construct(fval.ctor, line, args, deferred))
         return result, seeds
@@ -1898,6 +1577,9 @@ class Walker:
         self.reads.add(("function", fid))
         self.an.want(fid)
         bound = _bind(fn, args, spread_at)
+        for i, p in enumerate(fn.params[:MAX_PARAMS]):
+            if _safe_param(p) and str(i) in bound:
+                bound[str(i)] = self._promesso(bound[str(i)], p, fn.line)
         step = () if quiet else ((self.mod.path, line, fn.step_to),)
         for i, v in enumerate(args[:MAX_PARAMS]):
             if i in deferred:
@@ -1910,18 +1592,20 @@ class Walker:
         back = (self.mod.path, line, fn.step_back)
         via = (self.mod.path, line, fn.step_via)
         summary = fn.summary
-        for (param, kind, path, ln), tail in summary.sinks.items():
+        for (param, kind, path, ln), (tail, deboli) in summary.sinks.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
-                if kind not in clean:
-                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)))
+                if kind not in unite(clean, deboli):
+                    self.usi.setdefault(o, []).append((kind, line))
+                    self.sink(o, kind, path, ln, _cut((*trace, *step, *tail)), note(clean) | deboli)
         for (param, cls, attr), safe in summary.stores.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if isinstance(o, Source):
-                    self.an.merge_into(self.an.attrs, (cls, attr), Value({o: (clean | safe, _cut((*trace, *step)))}),
+                    self.an.merge_into(self.an.attrs, (cls, attr), Value({o: (unite(clean, safe), _cut((*trace, *step)))}),
                                        ("attr", cls, attr))
                 else:
                     k = (o.name, cls, attr)
-                    self.summary.stores[k] = self.summary.stores.get(k, ALL) & (clean | safe)
+                    ora = unite(clean, safe)
+                    self.summary.stores[k] = comuni(self.summary.stores[k], ora) if k in self.summary.stores else ora
         given: dict[str, dict[int, Value]] = {}
         for (param, idx), rec in summary.calls.items():
             target = bound.get(param)
@@ -1944,7 +1628,7 @@ class Walker:
                 parts.append(Value({o: (clean, _cut((*trace, back)))}))
             elif o.name in bound:
                 b = bound[o.name]
-                parts.append(Value({x: (c | clean, _cut((*t, *step))) for x, (c, t) in b.labels.items()},
+                parts.append(Value({x: (unite(c, clean), _cut((*t, *step))) for x, (c, t) in b.labels.items()},
                                    name=b.name if b.name in MARKERS else None))
         joined = join(parts)
         return Value(joined.labels, v.funcs, v.name or joined.name, v.cls, v.ctor,
@@ -1952,477 +1636,19 @@ class Walker:
                      tuple(self.returned(x, bound, step, back) for x in v.items) if v.items else None,
                      v.sql or joined.sql, v.html or joined.html)
 
-    def sink(self, origin, kind: str, path: str, line: int, trace: tuple) -> None:
+    def sink(self, origin, kind: str, path: str, line: int, trace: tuple, deboli: frozenset) -> None:
         if isinstance(origin, Source):
-            self.an.report(origin, kind, path, line, trace)
+            self.an.report(origin, kind, path, line, trace, deboli)
         else:
-            self.summary.sinks.setdefault((origin.name, kind, path, line), trace)
+            self.summary.sinks.setdefault((origin.name, kind, path, line), (trace, deboli))
 
     def sink_value(self, kind: str, value: Value, line: int) -> None:
         for o, (clean, trace) in value.labels.items():
             if kind not in clean:
-                self.sink(o, kind, self.mod.path, line, trace)
+                self.usi.setdefault(o, []).append((kind, line))
+                self.sink(o, kind, self.mod.path, line, trace, note(clean))
 
-    # ------------------------------------------------------------------ sinks
-    def check_sinks(self, line: int, full: str, method: str | None, owner: Value | None, owner_node: Node,
-                    args: list[Value], arg_nodes: list, is_new: bool, env: Env) -> None:
-        for kind, value in self._sinks_of(full, method, owner, owner_node, args, arg_nodes, is_new, env):
-            self.sink_value(kind, value, line)
 
-    def _sinks_of(self, full: str, method: str | None, owner: Value | None, owner_node: Node, args: list[Value],
-                  arg_nodes: list, is_new: bool, env: Env) -> list[tuple[str, Value]]:
-        p = _Pozzo(full, method, owner, owner_node, args, arg_nodes, is_new)
-        out: list[tuple[str, Value]] = []
-        for regola in self.REGOLE_POZZI:
-            out += regola(self, p)
-        return out
-
-    # Le regole di _sinks_of, una per famiglia di operazioni pericolose, nell'ordine dei risultati.
-    def _pozzi_comandi(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        """Comandi di sistema e codice eseguito."""
-        out: list[tuple[str, Value]] = []
-        if p.full in SHELL_ALWAYS:
-            out.append(("shell", p.first))
-        elif p.full in SHELL_MAYBE:
-            out += self._spawn(p.args, p.arg_nodes)
-        if p.short in CODE_CALLS or (p.method == "executeJavaScript" and p.args):
-            out.append(("code", join(p.args) if p.short == "Function" else p.first))
-        elif p.short in TIMERS and p.first.labels:
-            out.append(("code", p.first))
-        return out
-
-    def _pozzi_sql(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        sql = self._sql_value(p.full, p.method, p.owner_node, p.args, p.arg_nodes)
-        return [("sql", sql)] if sql is not None else []
-
-    def _pozzi_file(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        m = re.fullmatch(r"(fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\.(\w+)", p.full)
-        if m and m.group(2) in FS_METHODS:
-            return [("path", join(p.args[:2]) if m.group(2) in FS_TWO else p.first)]
-        if p.method in ("sendFile", "download", "render") and p.della_risposta():
-            return [("path", p.first)]
-        return []
-
-    def _pozzi_rete(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        """Indirizzi che il programma contatta."""
-        if p.full in NET_CALLS or (p.is_new and p.short in WS_CLIENTS):
-            return [("url", self._url_arg(p.first, p.arg_nodes))]
-        return []
-
-    def _pozzi_redirect(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        method, args = p.method, p.args
-        if method == "redirect" and (p.root in RESPONSE_NAMES or p.root in ("NextResponse", "Response")
-                                     or (p.owner and p.owner.name in (RESPONSE, None))):
-            return [("redirect", join(args))]
-        if p.full in ("next.navigation.redirect", "next.navigation.permanentRedirect", "next/navigation.redirect"):
-            return [("redirect", p.first)]
-        if method in ("setHeader", "set", "header", "append") and len(args) > 1 and \
-                (_text(p.arg_nodes[0]) or "").lower() == "location":
-            return [("redirect", args[1])]
-        if method == "writeHead" and len(args) > 1 and args[1].props:
-            loc = args[1].props.get("Location") or args[1].props.get("location")
-            return [("redirect", loc)] if loc is not None else []
-        if p.short in ("location.assign", "location.replace") or p.full in ("window.open", "open") and \
-                not self._imported("open"):
-            return [("redirect", p.first)]
-        return []
-
-    def _pozzi_html(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        if p.short in ("document.write", "document.writeln"):
-            return [("html", join(p.args))]
-        if p.method == "insertAdjacentHTML" and len(p.args) > 1:
-            return [("html", p.args[1])]
-        if p.method == "createContextualFragment" or p.html_di_jquery() or (
-                p.method in ("send", "write", "end") and p.first.html and p.della_risposta()):
-            return [("html", p.first)]
-        return []
-
-    def _pozzi_esterni(self, p: _Pozzo) -> list[tuple[str, Value]]:
-        """Aperti con il programma del sistema (un percorso controllato vale anche qui)."""
-        if p.short == "electron.shell.openPath" or (p.method == "openPath" and p.root == "shell"):
-            return [("external", p.first.map(lambda o, c, t: (o, c | {"external"} if "path" in c else c, t)))]
-        if p.short == "electron.shell.openExternal" or (p.full in ("open", "opn") and self._imported(p.full)) or \
-                (p.method == "openExternal" and p.root == "shell") or p.method == "loadURL":
-            return [("external", p.first)]
-        return []
-
-    REGOLE_POZZI = (_pozzi_comandi, _pozzi_sql, _pozzi_file, _pozzi_rete, _pozzi_redirect, _pozzi_html,
-                    _pozzi_esterni)
-    def _imported(self, lib: str) -> bool:
-        """The module imports the package `lib` (import or require)."""
-        if any(v == ("lib", lib) for v in self.mod.imports.values()):
-            return True
-        return any(v.name == lib for k, v in self.an.globals.items() if k[0] == self.mod.path)
-
-    def _spawn(self, args: list[Value], arg_nodes: list) -> list[tuple[str, Value]]:
-        """spawn & co.: a shell only with {shell: true} or with ["/c", text] given to cmd, sh, powershell."""
-        options = arg_nodes[-1] if arg_nodes else None
-        if options and options[0] == "obj":
-            shell = next((p[3] for p in options[2] if p[0] == "p" and p[1] == "shell"), None)
-            if shell is not None and not _is_false(shell):
-                return [("shell", join(args[:-1]))]
-        program = (_text(arg_nodes[0]) or "") if arg_nodes else ""
-        exe = re.split(r"[\\/]", program.lower())[-1].removesuffix(".exe")
-        if exe in SHELLS and len(arg_nodes) > 1 and arg_nodes[1] and arg_nodes[1][0] == "arr":
-            words = [(_text(x) or "").lower() for x in arg_nodes[1][2] if x]
-            if any(w in SHELL_FLAGS for w in words):
-                return [("shell", args[1])]
-        return []
-
-    def _sql_value(self, full: str, method: str | None, owner_node: Node, args: list[Value],
-                   arg_nodes: list) -> Value | None:
-        if not args or not method:
-            return None
-        first = args[0]
-        if arg_nodes and arg_nodes[0] and arg_nodes[0][0] == "obj":
-            props = first.props or {}
-            first = props.get("sql") or props.get("text") or Value()
-        if method in SQL_ALWAYS or full.endswith(("Prisma.raw", "Prisma.sql.raw")):
-            return first
-        owner_name = (_dotted(owner_node) or _root(owner_node) or "") if owner_node else ""
-        last = owner_name.split(".")[-1]
-        if method in SQL_QUERY and (first.sql or (last and SQL_NAMES.search(last))):
-            if method == "literal" and not re.search(r"(?i)sequelize", owner_name):
-                return None
-            return first
-        if method in SQL_GENERIC and first.sql:
-            return first
-        return None
-
-    def _url_arg(self, first: Value, arg_nodes: list) -> Value:
-        if arg_nodes and arg_nodes[0] and arg_nodes[0][0] == "obj":
-            props = first.props or {}
-            return join([props.get("url"), props.get("baseURL"), props.get("hostname"), props.get("host")])
-        return first
-
-    # ---------------------------------------------------------- callbacks
-    def library_callbacks(self, full: str, method: str | None, owner: Value | None, owner_node: Node,
-                          args: list[Value], arg_nodes: list, line: int, env: Env) -> dict[int, dict[int, Value]]:
-        """What a known API gives to the functions passed to it."""
-        fn_args = [i for i, a in enumerate(args) if a.funcs]
-        nome = method or (full or "").split(".")[-1]
-        # definePlugin arriva da "@utils/types" (import predefinito) o con il suo nome
-        if nome == "definePlugin" or full in ("@utils/types", "@utils/types.default"):
-            self._plugin_discord(args, line, env)
-            return {}
-        if not fn_args and method not in EXPOSE_METHODS:
-            return {}
-        c = _Chiamata(full, method, owner, owner_node, args, arg_nodes, line, env, fn_args, nome)
-        for regola in self.REGOLE_CALLBACK:
-            if regola(self, c):
-                return c.out
-        if owner is None and full == "addEventListener" and c.first_text == "message":
-            c.every({0: Value(name=MSGEVENT)}, 1)
-        return c.out
-
-    # Le regole di library_callbacks, provate in ordine: ognuna dice se la chiamata e' sua (e allora riempie c.out).
-    # client Discord modificati: eventi di Flux e API dei messaggi
-    def _cb_flux(self, c: _Chiamata) -> bool:
-        padrone = (c.oname or c.root or "").lower()
-        if not (c.method == "subscribe" and c.first_text and re.fullmatch(r"[A-Z][A-Z0-9_]+", c.first_text) and (
-                "dispatcher" in padrone or "flux" in padrone)):
-            return False
-        c.every({0: self._src("discord", M_("evento di Discord {evento}", evento=c.first_text), c.line)}, 1)
-        return True
-
-    def _cb_discord_api(self, c: _Chiamata) -> bool:
-        pos, params = DISCORD_API.get(c.nome, (None, ()))
-        if pos is None or len(c.args) <= pos or not c.args[pos].funcs:
-            return False
-        src = self._src("discord", M_("messaggio di Discord ({nome})", nome=c.nome), c.line)
-        c.out[pos] = {k: src for k in params}
-        return True
-
-    # Electron: messages from the window
-    def _cb_ipc(self, c: _Chiamata) -> bool:
-        if c.method not in IPC_METHODS or not (
-                c.oname in ("electron.ipcMain", "ipcMain") or c.root == "ipcMain" or (c.oname or "").endswith(".ipc")
-                or _dotted(c.owner_node or []) in ("webContents.ipc",)):
-            return False
-        src = self._src("ipc", M_("messaggio dalla finestra sul canale {canale}", canale=c.first_text) if c.first_text
-                        else M_("messaggio dalla finestra ({metodo} di ipcMain)", metodo=c.method), c.line)
-        c.every({0: Value(name=IPCEVENT), **{k: src for k in range(1, MAX_PARAMS)}}, 1)
-        return True
-
-    def _cb_navigazione(self, c: _Chiamata) -> bool:
-        if c.method not in EVENT_METHODS or c.first_text not in NAVIGATION_EVENTS:
-            return False
-        c.every({1: self._src("page", M_("indirizzo verso cui naviga la pagina ('{evento}')", evento=c.first_text), c.line)}, 1)
-        return True
-
-    def _cb_apertura(self, c: _Chiamata) -> bool:
-        if c.method != "setWindowOpenHandler":
-            return False
-        src = self._src("page", M_("indirizzo che la pagina vuole aprire (setWindowOpenHandler)"), c.line)
-        c.every({0: Value(src.labels, props={"url": src})})
-        return True
-
-    def _cb_ipc_message(self, c: _Chiamata) -> bool:
-        if c.method not in EVENT_METHODS or c.first_text not in ("ipc-message", "ipc-message-sync"):
-            return False
-        src = self._src("ipc", M_("messaggio dalla finestra (ipc-message)"), c.line)
-        c.every({0: Value(name=IPCEVENT), 1: Value(), **{k: src for k in range(2, MAX_PARAMS)}}, 1)
-        return True
-
-    def _cb_esposto(self, c: _Chiamata) -> bool:
-        if c.method not in EXPOSE_METHODS or not c.args:
-            return False
-        key = _text(c.arg_nodes[-2]) if len(c.arg_nodes) > 1 else None
-        self._expose(c.args[-1], key or "api", c.line, c.env)
-        return True
-
-    # web servers
-    def _cb_rotta(self, c: _Chiamata) -> bool:
-        if c.method not in ROUTE_METHODS or not (c.arg_nodes and c.arg_nodes[0] and (
-                (c.first_text or "").startswith("/") or c.arg_nodes[0][0] in ("re", "arr"))):
-            return False
-        c.every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, 1)
-        return True
-
-    def _cb_server(self, c: _Chiamata) -> bool:
-        middleware = c.method == "use" and c.fn_args and self._params_of(c.args[c.fn_args[-1]]) >= 2
-        if not (middleware or c.method == "createServer" or c.full in SERVER_CALLS):
-            return False
-        c.every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)})
-        return True
-
-    def _cb_route_hapi(self, c: _Chiamata) -> bool:
-        if not (c.method == "route" and c.arg_nodes and c.arg_nodes[0] and c.arg_nodes[0][0] == "obj"):
-            return False
-        handler = (c.args[0].props or {}).get("handler")
-        for fid in sorted(handler.funcs if handler else ()):
-            self.call_function(fid, c.line, {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, c.env, quiet=True)
-        return True
-
-    # promises, arrays
-    def _cb_then(self, c: _Chiamata) -> bool:
-        if c.method != "then":
-            return False
-        c.out[0] = {0: c.owner.plain() if c.owner else Value()}
-        return True
-
-    def _cb_array(self, c: _Chiamata) -> bool:
-        if c.method not in ARRAY_CALLBACKS:
-            return False
-        item = c.owner.iterated() if c.owner else Value()
-        c.every({0: item, 2: c.owner or Value()})
-        return True
-
-    def _cb_reduce(self, c: _Chiamata) -> bool:
-        if c.method not in ("reduce", "reduceRight") or c.owner is None:
-            return False
-        c.out[0] = {0: join([c.owner.iterated(), c.args[1] if len(c.args) > 1 else None]), 1: c.owner.iterated()}
-        return True
-
-    def _cb_array_from(self, c: _Chiamata) -> bool:
-        if c.full != "Array.from" or len(c.args) <= 1:
-            return False
-        c.out[1] = {0: c.args[0].iterated()}
-        return True
-
-    def _cb_rete(self, c: _Chiamata) -> bool:
-        if c.full not in ("http.get", "https.get", "http.request", "https.request"):
-            return False
-        c.every({0: self._src("net", M_("risposta di rete ({codice})", codice=c.full), c.line)})
-        return True
-
-    def _cb_domanda(self, c: _Chiamata) -> bool:
-        if c.method != "question":
-            return False
-        c.every({0: self._src("local", M_("testo scritto dall'utente"), c.line)})
-        return True
-
-    # events
-    def _cb_eventi(self, c: _Chiamata) -> bool:
-        if c.method not in EVENT_METHODS or c.first_text is None:
-            return False
-        seed = self._seme_evento(c)
-        if seed is not None:
-            c.every(seed, 1)
-        return True
-
-    def _seme_evento(self, c: _Chiamata) -> dict[int, Value] | None:
-        """Cosa riceve chi ascolta l'evento c.first_text, o None se non porta dati esterni."""
-        if c.first_text == "message" and (c.root in GLOBAL_OBJECTS or c.oname in GLOBAL_OBJECTS or (
-                c.owner is None and c.full == "addEventListener")):
-            return {0: Value(name=MSGEVENT)}
-        if c.first_text == "connection":
-            return {0: Value(name=SOCKET), 1: Value(name=REQUEST)}
-        if c.first_text == "request":
-            return {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}
-        if c.oname == SOCKET:
-            src = self._src("web", M_("messaggio ricevuto dal socket ('{evento}')", evento=c.first_text), c.line)
-            return {k: src for k in range(MAX_PARAMS - 1)}
-        if c.first_text in DATA_EVENTS and c.owner is not None and c.owner.labels:
-            return {k: c.owner.plain() for k in range(3)}
-        return None
-
-    REGOLE_CALLBACK = (_cb_flux, _cb_discord_api, _cb_ipc, _cb_navigazione, _cb_apertura, _cb_ipc_message,
-                       _cb_esposto, _cb_rotta, _cb_server, _cb_route_hapi, _cb_then, _cb_array, _cb_reduce,
-                       _cb_array_from, _cb_rete, _cb_domanda, _cb_eventi)
-
-    def _plugin_discord(self, args: list[Value], line: int, env: Env) -> None:
-        """definePlugin({...}) di Vencord: i gestori in flux ricevono gli eventi di Discord, i render dei messaggi e
-        i menu dei messaggi ricevono il messaggio, scritto da chiunque."""
-        props = (args[0].props or {}) if args else {}
-        chiamate = [*self._discord_flux(props, line), *self._discord_render(props, line),
-                    *self._discord_menu(props, line)]
-        for fid, seeds in chiamate:
-            self.call_function(fid, line, seeds, env, quiet=True)
-
-    def _discord_flux(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
-        chiamate: list[tuple[str, dict[int, Value]]] = []
-        flux = props.get("flux")
-        for evento, v in ((flux.props or {}) if flux else {}).items():
-            src = self._src("discord", M_("evento di Discord {evento}", evento=evento), line)
-            chiamate += [(fid, {0: src}) for fid in sorted(v.funcs)]
-        return chiamate
-
-    def _discord_render(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
-        chiamate: list[tuple[str, dict[int, Value]]] = []
-        for nome, params in DISCORD_PLUGIN.items():
-            v = props.get(nome)
-            if v is not None and params:
-                src = self._src("discord", M_("messaggio di Discord ({nome})", nome=nome), line)
-                chiamate += [(fid, {k: src for k in params}) for fid in sorted(v.funcs)]
-        return chiamate
-
-    def _discord_menu(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
-        chiamate: list[tuple[str, dict[int, Value]]] = []
-        menu = props.get("contextMenus")
-        for nome, v in ((menu.props or {}) if menu else {}).items():
-            if "message" in nome.lower() or "user" in nome.lower():
-                src = self._src("discord", M_("menu del messaggio di Discord ('{nome}')", nome=nome), line)
-                chiamate += [(fid, {1: src}) for fid in sorted(v.funcs)]
-        return chiamate
-
-    def _params_of(self, v: Value) -> int:
-        return max((len(self.an.functions[f].params) for f in v.funcs), default=0)
-
-    def _expose(self, api: Value, key: str, line: int, env: Env, depth: int = 0) -> None:
-        """contextBridge.exposeInMainWorld: every function of the object is called by the page."""
-        for name, v in (api.props or {}).items():
-            for fid in sorted(v.funcs):
-                fn = self.an.functions[fid]
-                src = self._src("ipc", M_("funzione {nome} esposta alla pagina dal preload", nome=f"{key}.{name}"), line)
-                self.call_function(fid, line, {i: src for i in range(min(len(fn.params), MAX_PARAMS))}, env,
-                                   quiet=True)
-            if v.props and depth < 2:
-                self._expose(v, f"{key}.{name}", line, env, depth + 1)
-        for fid in sorted(api.funcs):
-            fn = self.an.functions[fid]
-            src = self._src("ipc", M_("funzione {nome} esposta alla pagina dal preload", nome=key), line)
-            self.call_function(fid, line, {i: src for i in range(min(len(fn.params), MAX_PARAMS))}, env, quiet=True)
-
-    def library_result(self, e: Node, full: str, method: str | None, owner: Value | None, args: list[Value],
-                       returns: dict[int, Value], line: int, env: Env) -> Value:
-        """A call outside the project: what its result still carries of the arguments."""
-        r = _Risultato(e, full, method, owner, args, join(returns.values()) if returns else None, line)
-        for regola in self.REGOLE_RISULTATO:
-            v = regola(self, r)
-            if v is not None:
-                return v
-        parts = [owner.plain() if owner is not None and not owner.name else
-                 (Value(dict(owner.labels)) if owner is not None else None), *(a.plain() for a in args)]
-        out = join(parts)
-        return Value(out.labels, sql=out.sql, html=out.html)
-
-    # Le regole di library_result, provate in ordine: la prima che riconosce la chiamata da' il risultato (None:
-    # non e' sua). Dati che arrivano da fuori:
-    def _ris_rete(self, r: _Risultato) -> Value | None:
-        if r.full in NET_CALLS or (r.e[4] and r.short in WS_CLIENTS):
-            return self._src("net", M_("risposta di rete ({codice})", codice=r.full), r.line)
-        if r.full in NET_FACTORIES:
-            return Value(name=NET_FACTORIES[r.full])
-        return None
-
-    def _ris_next(self, r: _Risultato) -> Value | None:
-        """Gli hook di Next.js e di React Router che leggono l'indirizzo, cookies() e headers() di Next.js."""
-        nome = r.short.split(".")[-1]
-        if nome in ("useSearchParams", "useParams") and (
-                r.full.startswith(("next", "react-router")) or r.short in ("useSearchParams", "useParams")):
-            return self._src("page", M_("indirizzo della pagina ({codice})", codice=nome), r.line)
-        if nome == "useRouter":
-            return Value(name="@router")
-        if r.full in ("next.headers.cookies", "next.headers.headers"):
-            codice = f"{r.full.split('.')[-1]}()"
-            return Value(self._src("web", M_("richiesta web ({codice})", codice=codice), r.line).labels)
-        return None
-
-    def _ris_richiesta(self, r: _Risultato) -> Value | None:
-        """req.json(), req.get("X-..."), ctx.get(...): i dati della richiesta web."""
-        obj = r.e[2][2] if r.e[2] and r.e[2][0] == "mem" else None
-        if r.owner is not None and r.method in REQ_METHODS and (r.owner.name == REQUEST or (
-                obj and obj[0] == "id" and obj[2] in ("req", "request", "ctx") and obj[2] in self.params)):
-            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(r.e[2]) or r.method}()"), r.line)
-        return None
-
-    def _ris_regexp(self, r: _Risultato) -> Value | None:
-        if r.short != "RegExp":
-            return None
-        nodi = r.e[3]
-        pattern = _text(nodi[0]) if nodi else None
-        flags = (_text(nodi[1]) or "") if len(nodi) > 1 else ""
-        return Value(name=f"@regex:{pattern}/{flags}") if pattern is not None else Value()
-
-    # risultati senza il testo degli argomenti, o ripuliti per alcune operazioni
-    def _ris_puliti(self, r: _Risultato) -> Value | None:
-        if r.short in CLEAN_CALLS or r.short.startswith("Math.") or r.method in CLEAN_METHODS:
-            return Value()
-        if r.short in PARTIAL_CALLS:
-            return r.uniti().cleaned(PARTIAL_CALLS[r.short])
-        if r.method in PARTIAL_METHODS:
-            return r.uniti().cleaned(PARTIAL_METHODS[r.method])
-        if HTML_HELPER.match((r.method or r.short).split(".")[-1]):
-            return r.uniti().cleaned({"html"})
-        return None
-
-    # valori passati senza cambiarli
-    def _ris_promesse(self, r: _Risultato) -> Value | None:
-        if r.method == "then":
-            return r.cb if r.cb is not None else (r.owner or Value())
-        if r.method in ("catch", "finally"):
-            return join([r.owner, r.cb])
-        return None
-
-    def _ris_liste(self, r: _Risultato) -> Value | None:
-        method, cb, owner = r.method, r.cb, r.owner
-        if method == "map" and cb is not None:
-            return Value(dict(cb.labels), props={ELEM: cb}, sql=cb.sql, html=cb.html)
-        if method == "flatMap" and cb is not None:
-            return cb
-        if method in ("filter", "find", "findLast", "slice", "sort", "reverse", "at", "toSorted", "toReversed",
-                      "concat", "flat", "pop", "shift") and owner is not None:
-            return join([owner, *(a.plain() for a in r.args if method == "concat")])
-        if method == "forEach":
-            return Value()
-        if method in ("reduce", "reduceRight"):
-            return join([cb, r.args[1] if len(r.args) > 1 else None])
-        return None
-
-    def _ris_copie(self, r: _Risultato) -> Value | None:
-        if r.full in ("Promise.all", "Promise.allSettled", "Promise.race", "Promise.any", "Promise.resolve"):
-            return r.args[0] if r.args else Value()
-        if r.full in ("Object.keys", "Object.values", "Object.entries", "Object.assign", "Object.freeze",
-                      "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
-            return r.uniti()
-        return None
-
-    def _ris_testo(self, r: _Risultato) -> Value | None:
-        """replace() che toglie dei caratteri o raddoppia le virgolette; util.format("... %s", x)."""
-        nodi = r.e[3]
-        if r.method in ("replace", "replaceAll") and r.owner is not None and len(nodi) == 2:
-            if _quote_doubled(nodi[0], nodi[1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
-                return r.owner.plain().cleaned({"sql", "shell"})
-            left = _left_by_replace(nodi[0], nodi[1])
-            if left is not None:
-                return r.owner.plain().cleaned(safe_with(left))
-        if r.full == "util.format" and nodi:
-            return self.composed(r.uniti(), re.sub(r"%[sdifjoO]", " x ", _text(nodi[0]) or ""))
-        return None
-
-    REGOLE_RISULTATO = (_ris_rete, _ris_next, _ris_richiesta, _ris_regexp, _ris_puliti, _ris_promesse, _ris_liste,
-                        _ris_copie, _ris_testo)
 _STATEMENTS = {
     "var": Walker._s_var, "expr": Walker._s_expr, "ret": Walker._s_ret, "throw": Walker._s_throw,
     "if": Walker._s_if, "block": Walker._s_block, "for": Walker._s_for, "forin": Walker._s_forin,
@@ -2455,6 +1681,22 @@ def _exported_names(body: list) -> set[str]:
         elif st[0] == "expdef" and st[3]:
             out.add(st[3])
     return out
+
+
+def _richiama(corpo: Node, nome: str) -> bool:
+    """Nel corpo c'e' una chiamata a `nome` con un argomento scritto `x[k]`."""
+    if not isinstance(corpo, list):
+        return False
+    if len(corpo) == 5 and corpo[0] == "call" and (_dotted(corpo[2]) or "").rpartition(".")[2] == nome and any(
+            a and a[0] in ("mem", "log") and _con_chiave(a) for a in corpo[3]):
+        return True
+    return any(_richiama(x, nome) for x in corpo)
+
+
+def _con_chiave(node: Node) -> bool:
+    if node and node[0] == "log":
+        return _con_chiave(node[3])
+    return bool(node) and node[0] == "mem" and node[4] is not None
 
 
 def _bind(fn: Function, args: list[Value], spread_at: int | None) -> dict[str, Value]:
@@ -2497,13 +1739,16 @@ def analyze(files: dict[str, dict], resolver: Resolver | None = None,
     an = Analysis(files, resolver)
     an.run(max_seconds)
     out = []
-    for (kind, path, line), (origin, trace) in sorted(an.hits.items()):
+    for (kind, path, line), (origin, trace, deboli) in sorted(an.hits.items(), key=lambda x: x[0]):
+        dopo = an.dopo.get((kind, path, line))
+        testo = messaggio(M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), kind,
+                          [*deboli, *([dopo] if dopo else [])], path)
         steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace,
                  (path, line, M_("usati qui"))]
         paths = {p for p, _, _ in steps}
         out.append(Finding(
             tool="flow-js", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who],
-            category=Category.SECURITY, message=M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), path=path,
+            category=Category.SECURITY, message=testo, path=path,
             line=line, cwe=[CWE[kind]], confidence="high" if len(paths) == 1 and not trace else "medium",
             trace=[list(s) for s in steps]))
     return out, an
@@ -2582,6 +1827,24 @@ def tsconfigs(ctx: ProjectContext) -> dict[str, dict]:
     return out
 
 
+def versioni(ctx: ProjectContext) -> dict[str, int]:
+    """La versione principale dei pacchetti di cui conta (js-yaml fino alla 3 legge anche le funzioni)."""
+    out: dict[str, int] = {}
+    for rel in ctx.files:
+        if PurePosixPath(rel).name != "package.json" or "node_modules" in PurePosixPath(rel).parts:
+            continue
+        try:
+            data = json.loads((ctx.root / rel).read_text(encoding="utf-8-sig", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        dipendenze = data.get("dependencies") if isinstance(data, dict) else None
+        for nome in ("js-yaml",):
+            m = re.match(r"[\^~>=v\s]*(\d+)", str(dipendenze.get(nome) or "")) if isinstance(dipendenze, dict) else None
+            if m:
+                out[nome] = min(int(m.group(1)), out.get(nome, 99))
+    return out
+
+
 class FlowJS(Tool):
     name = "flow-js"
     description = (N_("Segue i dati esterni tra funzioni, callback e file JavaScript/TypeScript fino alle operazioni "
@@ -2633,7 +1896,7 @@ class FlowJS(Tool):
                 else:
                     parsed[data["p"]] = data
         read_s = time.monotonic() - start
-        findings, an = analyze(parsed, Resolver(parsed, tsconfigs(ctx)))
+        findings, an = analyze(parsed, Resolver(parsed, tsconfigs(ctx), versioni(ctx)))
         detail = (f"{len(an.functions)} funzioni in {len(an.modules)} file (lettura {read_s:.0f} s, analisi "
                   f"{time.monotonic() - start - read_s:.0f} s)")
         if more:

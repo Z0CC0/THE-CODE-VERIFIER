@@ -29,7 +29,8 @@ CON_BARRA = "con-barra"        # comincia con una barra (il percorso di un indir
 PUBBLICO = "pubblico"          # il nome, cercato adesso, porta a un indirizzo pubblico: vale solo se non si seguono i rinvii
 SENZA_PUNTI = "senza-punti"    # non contiene "..": con un inizio scritto nel codice il percorso resta nella cartella
 NON_ASSOLUTO = "non-assoluto"  # non comincia con /: insieme a SENZA_PUNTI il percorso resta nella cartella
-SEGNI = frozenset({RISOLTO, SOLO_TESTO, PROTOCOLLO, IN_JSON, TRA_APICI, QUOTATO, CON_BARRA, PUBBLICO, SENZA_PUNTI, NON_ASSOLUTO})
+FORZATO = "forzato"            # il tipo scritto nel codice non e' stato controllato da nessuno sul dato arrivato da fuori
+SEGNI = frozenset({FORZATO, RISOLTO, SOLO_TESTO, PROTOCOLLO, IN_JSON, TRA_APICI, QUOTATO, CON_BARRA, PUBBLICO, SENZA_PUNTI, NON_ASSOLUTO})
 # Segni che limitano una protezione: se il dato era gia' sicuro senza di loro, resta sicuro.
 _LIMITI = (("html", SOLO_TESTO), ("sql", TRA_APICI), ("shell", QUOTATO))
 # Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
@@ -86,7 +87,7 @@ def risolto(prove: frozenset) -> frozenset:
 
 def decodificato(prove: frozenset, file: str, riga: int) -> frozenset:
     """Le prove dopo una decodifica (%2e, base64): cio' che si era controllato era il testo codificato."""
-    if not any(isinstance(p, str) and (p not in SEGNI or p == SENZA_PUNTI) for p in prove):
+    if not any(isinstance(p, str) and p not in ("nosql", FORZATO) and (p not in SEGNI or p == SENZA_PUNTI) for p in prove):
         return note(prove)
     return note(prove) | {debole("decodificato-dopo", file, riga)}
 

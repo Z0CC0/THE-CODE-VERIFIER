@@ -356,6 +356,21 @@ Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scann
 
 Per gli altri usa `pip` (strumenti Python), `winget` su Windows e `brew` su macOS; quelli senza un pacchetto disponibile vengono indicati con il link per l'installazione manuale.
 
+## Quanto pesa
+
+Versione 1.2.2, su Windows 11 con un Ryzen 9 9950X3D (32 thread).
+
+| | Memoria | Processore | Scheda grafica | Disco |
+|---|---|---|---|---|
+| Finestra, ferma | 12 MB | 0% | 0% | 20 MB |
+| Finestra, in uso | 13 MB | 0,1% | 0% | |
+| Motore, durante un controllo completo | 2,9 GB al massimo | 6% per circa 2 minuti | non usata | 6 MB |
+| Strumenti di analisi (`tcv setup`) | | | | 1,2 GB |
+| Pacchetti Python, con quelli facoltativi | | | | 0,65 GB |
+
+- **Il controllo completo** e' su un progetto vero (TCV stesso alla 1.2.0, senza la finestra), con la cache vuota e gli strumenti gia' installati. Memoria e processore comprendono tutti gli strumenti che TCV avvia. Senza un controllo in corso il motore non e' acceso.
+- **Per rimisurare**: `python scripts/footprint.py engine` e `python scripts/footprint.py window <pid>`.
+
 ## Usarlo con Claude Code
 
 Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio clic su `installa-per-claude.cmd` (Windows) oppure `./tcv.sh claude installa` (macOS, Linux). Installa la skill `the-code-verifier` nelle skill di Claude Code dell'utente, con scritto dove sta TCV su questo computer. Da quel momento, in qualunque sessione, basta chiedere:

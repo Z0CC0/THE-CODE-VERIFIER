@@ -43,10 +43,12 @@ TCV now catches the checks that look enough and are not, and everything the publ
 
 - The analysis never ended on code with dictionaries nested inside a loop.
 - An archive opened with `extractall(..., filter="data")`, the protection TCV itself suggests, was still reported as serious.
+- In JavaScript, a request whose `lookup` function refuses internal addresses while it connects was still reported when the finding came from Opengrep.
+- `tcv setup` could not install a tool when its latest release came out without the file for this system: now it takes the most recent one that has it.
 
 ### Notes
 
-- **Version**: released after the full tests on the PC (3557 passing, 115 for the window).
+- **Version**: released after the full tests on the PC (3583 passing, 115 for the window).
 
 ## [1.2.1] - 2026-12-29
 

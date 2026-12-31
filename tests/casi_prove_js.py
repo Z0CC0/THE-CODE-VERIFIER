@@ -3343,3 +3343,84 @@ BASTA |= {
     "calcolo: con use strict": _basta("espressione regolare", _conto(r"!/^[\d+\-*/(). ]+$/.test(f)", "'\"use strict\"; return (' + f + ')'")),
     "percorso: del sito controllato": _basta("sito", _anteprima("u.hostname !== 'api.example.com'", "`https://api.example.com${u.pathname}`")),
 }
+
+
+# ------------------------------------------------------------------ una connessione che controlla dove arriva davvero
+_RETI = "'0.0.0.0', '127.0.0.0', '10.0.0.0', '172.16.0.0', '192.168.0.0', '169.254.0.0'"
+
+
+def _collega(controllo="if (trovati.some((i) => interne.check(i.address, 'ipv4'))) return fatto(new Error('no'));", *, reti=_RETI,
+             famiglia="{ family: 4, all: true }", prima="if (errore) return fatto(errore);", numeri="if (net.isIP(u.hostname)) return res.sendStatus(400);",
+             opzioni="const opzioni = { lookup: risolvi };", chiama="https.get(u, opzioni, (r) => r.pipe(res));", dopo="", qui="// QUI"):
+    return ("url", f"""
+const dns = require('dns');
+const net = require('net');
+const https = require('https');
+const axios = require('axios');
+const interne = new net.BlockList();
+for (const rete of [{reti}]) interne.addSubnet(rete, 8, 'ipv4');
+function risolvi(host, scelte, fatto) {{
+  dns.lookup(host, {famiglia}, (errore, trovati) => {{
+    {prima}
+    {controllo}
+    return fatto(null, trovati);
+  }});
+}}
+app.get('/leggi', (req, res) => {{
+  const u = new URL(String(req.query.u));
+  {numeri}
+  {opzioni}
+  {chiama} {qui}
+}});
+{dopo}
+""")
+
+
+_SCARICA = """
+function sito(testo) {
+  const u = new URL(String(testo));
+  if (net.isIP(u.hostname)) throw new Error('no');
+  return u;
+}
+function scarica(dove, res) {
+  https.get(dove, { lookup: risolvi }, (r) => r.pipe(res)); // QUI
+}
+app.get('/a', (req, res) => scarica(sito(req.query.u), res));
+"""
+
+
+BASTA |= {
+    "lookup: numeri guardati da chi chiama": _basta("lookup", _collega(dopo=_SCARICA, qui="")),
+    "lookup: rifiuta le reti interne": _basta("lookup", _collega()),
+    "lookup: un indirizzo solo": _basta("lookup", _collega("if (interne.check(trovati)) return fatto(new Error('no'));", famiglia="4")),
+    "lookup: opzioni scritte li'": _basta("lookup", _collega(opzioni="", chiama="https.get(u, { lookup: risolvi }, (r) => r.pipe(res));")),
+    "lookup: con un'altra condizione": _basta("lookup", _collega("if (!trovati.length || trovati.some((i) => interne.check(i.address))) return fatto(new Error('no'));")),
+}
+NON_BASTA |= {
+    "lookup: nessun controllo": _collega(""),
+    "lookup: scrive e va avanti": _collega("if (trovati.some((i) => interne.check(i.address))) console.log('interno');"),
+    "lookup: al contrario": _collega("if (!trovati.some((i) => interne.check(i.address))) return fatto(new Error('no'));"),
+    "lookup: tutti invece di uno": _collega("if (trovati.every((i) => interne.check(i.address))) return fatto(new Error('no'));"),
+    "lookup: servono due cose insieme": _collega("if (scelte.stretto && trovati.some((i) => interne.check(i.address))) return fatto(new Error('no'));"),
+    "lookup: manca una rete": _collega(reti="'0.0.0.0', '127.0.0.0', '10.0.0.0', '172.16.0.0', '192.168.0.0'"),
+    "lookup: manca 0.0.0.0": _collega(reti="'127.0.0.0', '10.0.0.0', '172.16.0.0', '192.168.0.0', '169.254.0.0'"),
+    "lookup: consegna lo stesso": _collega("if (trovati.some((i) => interne.check(i.address))) return fatto(null, trovati);"),
+    "lookup: famiglia cambiata": _collega(famiglia="{ family: 4, ...scelte, all: true }"),
+    "lookup: opzioni con altro dentro": _collega(opzioni="const opzioni = { lookup: risolvi, ...req.body };"),
+    "lookup: numeri guardati in un'altra pagina": _collega(numeri="", dopo="app.get('/ip', (req, res) => res.json(net.isIP(String(req.query.ip))));"),
+    "lookup: opzioni di un'altra funzione": _collega(dopo="""
+function scarica(dove, opzioni, res) {
+  if (net.isIP(dove.hostname)) return;
+  https.get(dove, opzioni, (r) => r.pipe(res)); // QUI
+}
+app.get('/altro', (req, res) => scarica(new URL(String(req.query.u)), {}, res));
+""", qui=""),
+    "lookup: una chiamata senza controllo dei numeri": _collega(dopo=_SCARICA + "app.get('/b', (req, res) => scarica(new URL(String(req.query.u)), res));", qui=""),
+    "lookup: anche IPv6, controllato no": _collega("if (trovati.some((i) => interne.check(i.address))) return fatto(new Error('no'));", famiglia="{ all: true }"),
+    "lookup: famiglia sbagliata": _collega("if (trovati.some((i) => interne.check(i.address, 'ipv6'))) return fatto(new Error('no'));"),
+    "lookup: esce prima del controllo": _collega(prima="if (scelte.all) return fatto(null, trovati);"),
+    "lookup: siti scritti come numero": _collega(numeri=""),
+    "lookup: opzioni cambiate dopo": _collega(opzioni="const opzioni = { lookup: risolvi }; opzioni.lookup = dns.lookup;"),
+    "lookup: segue i rinvii": _collega(chiama="axios.get(u.href, opzioni).then((r) => res.send(r.data));"),
+    "lookup: quella di Node": _collega(opzioni="const opzioni = { lookup: dns.lookup };"),
+}

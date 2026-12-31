@@ -15,7 +15,7 @@ from tcv.context import ProjectContext
 from tcv.prove import libreria_js, operazioni_js
 from tcv.prove.cammino import RICHIESTA, Cammino
 from tcv.prove.cammino_js import CamminoJs
-from tcv.prove.dominio import IGNOTO, Oggetto, Prova, Stato, Valore, scritto
+from tcv.prove.dominio import IGNOTO, Motivo, Oggetto, Prova, Stato, Valore, scritto
 from tcv.prove.python import ProvePython, Regione, _usi
 from tcv.prove.rotte_js import Rotte, ruolo_dal_nome
 from tcv.prove.traduci_js import ANONIMA, NonTradotto, Tradotto, scritto_come, traduci
@@ -163,6 +163,9 @@ class ProveJavascript(ProvePython):
         self.query_riletta = self._express() is None or self._express() >= 5   # type: ignore[operator]
 
     IMPORTA_A_SORPRESA = re.compile(r"\b(?:require|import)\(\s*(?![\s\"'])")
+
+    def gia_al_sicuro(self, chiamata: ast.Call, nome: str, modulo: Module, cammino: Cammino) -> Motivo | None:
+        return operazioni_js.si_collega_controllando(chiamata, nome, modulo, lambda f: cammino.nome_pieno(f, Stato()) or "")
 
     def _chi_importa(self) -> dict[str, set[str]]:
         return chi_importa(self.sorgenti, self.an.risolvi)   # type: ignore[attr-defined]

@@ -48,6 +48,7 @@ def _ingresso(p: Path, evento: str, file: str | None = None, **altro) -> str:
 
 
 def _hook(evento: str, ingresso: str, capsys, **k) -> dict | None:
+    k.setdefault("secondi", 120)   # con il PC carico una scansione supera i 15 secondi: il tetto ha il suo collaudo
     assert claude_hook.esegui(evento, ingresso, **k) == 0
     out = capsys.readouterr().out.strip()
     return json.loads(out) if out else None

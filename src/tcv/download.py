@@ -343,8 +343,12 @@ def _da_galleria(tool: str, modulo: str) -> dict:
     raise DownloadError(tr("{tool}: nessuna versione pubblicata di {modulo}", tool=tool, modulo=modulo))
 
 
+def _ha_il_file(release: dict, pattern: str) -> bool:
+    return any(re.fullmatch(pattern, str(a.get("name", ""))) for a in release.get("assets", []))
+
+
 def latest(tool: str) -> dict:
-    """L'ultima versione pubblicata: {versione, file, url, impronta}."""
+    """L'ultima versione pubblicata che ha il file per questo sistema: {versione, file, url, impronta}."""
     source = CATALOG[tool]
     if source.galleria:
         return _da_galleria(tool, source.galleria)
@@ -352,13 +356,12 @@ def latest(tool: str) -> dict:
     if pattern is None:
         raise DownloadError(tr("{tool}: nessun file ufficiale per {join}", tool=tool, join='/'.join(system())))
     try:
-        if source.prerelease:  # la piu' recente, anche di prova, che ha il file
+        release = {} if source.prerelease else json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
+        if not _ha_il_file(release, pattern):   # a volte l'ultima esce senza il file di un sistema: la piu' recente che ce l'ha
             elenco = json.loads(_get(API.format(repo=source.repo).replace("/latest", "?per_page=10"),
                                      "application/vnd.github+json"))
-            release: dict = next((r for r in elenco if not r.get("draft") and any(
-                re.fullmatch(pattern, str(a.get("name", ""))) for a in r.get("assets", []))), {})
-        else:
-            release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
+            release = next((r for r in (elenco if isinstance(elenco, list) else []) if not r.get("draft")
+                            and (source.prerelease or not r.get("prerelease")) and _ha_il_file(r, pattern)), {})
     except ValueError:
         raise DownloadError(tr("{tool}: risposta di GitHub non valida", tool=tool)) from None
     for asset in release.get("assets", []):
@@ -371,7 +374,7 @@ def latest(tool: str) -> dict:
                 raise DownloadError(tr("{tool}: indirizzo inatteso {url}", tool=tool, url=url))
             return {"versione": release.get("tag_name", "?"), "file": asset["name"], "url": url,
                     "impronta": digest.removeprefix("sha256:")}
-    raise DownloadError(tr("{tool}: nessun file {pattern} nell'ultima versione di {repo}", tool=tool, pattern=pattern, repo=source.repo))
+    raise DownloadError(tr("{tool}: nessun file {pattern} nelle ultime versioni di {repo}", tool=tool, pattern=pattern, repo=source.repo))
 
 
 # ------------------------------------------------------------- archivi

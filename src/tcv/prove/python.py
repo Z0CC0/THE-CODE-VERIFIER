@@ -183,6 +183,10 @@ class ProvePython:
     def motivi_di(self, modulo: Module, radice: Function | None, tipo: str, regione: Regione) -> tuple[Motivo, ...] | None:
         return operazioni.motivi(self, modulo, radice.node if radice else modulo.tree, tipo, regione)
 
+    def gia_al_sicuro(self, chiamata: ast.Call, nome: str, modulo: Module, cammino: Cammino) -> Motivo | None:
+        """Un motivo che vale per tutta la chiamata, qualunque dato le arrivi (vedi operazioni_js.si_collega_controllando)."""
+        return None
+
     def un_passo(self) -> None:
         self._passi += 1
         self._in_tutto += 1

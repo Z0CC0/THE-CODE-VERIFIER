@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable, Iterator
 
 from tcv.lingua import M_
 from tcv.prove.dominio import Motivo
 from tcv.prove.operazioni import INTERPRETI, Operazione
 from tcv.prove.traduci_js import ANONIMA
-from tcv.tools.flow_base import _dotted
+from tcv.tools.flow_base import Module, _dotted
 from tcv.tools.flow_js_operazioni import (
     CODE_CALLS,
     FS_METHODS,
@@ -154,6 +155,147 @@ def _url(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
             return Operazione(e, [], "url", Motivo(M_("il sito da contattare e' scritto nel codice"), "", 0))
         return Operazione(e, [intero if intero is not None and davanti is None and sito is None else e], "url")
     return Operazione(e, [primo], "url")
+
+
+# ------------------------------------------------------------------ una connessione che controlla dove arriva davvero
+_RETI_INTERNE = {"0.0.0.0", "127.0.0.0", "10.0.0.0", "172.16.0.0", "192.168.0.0", "169.254.0.0"}
+_RETI_INTERNE_6 = {"::", "::1", "fc00::", "fe80::"}
+_SENZA_RINVII = {"http.request", "https.request", "http.get", "https.get"}   # gli altri client seguono i rinvii da soli
+_Funzione = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def si_collega_controllando(e: ast.Call, nome: str, mod: Module, pieno: Callable[[ast.expr], str]) -> Motivo | None:
+    """`https.request(url, { lookup: risolvi })`: la funzione cerca l'indirizzo, rifiuta le reti interne con una
+    BlockList e da' a Node lo stesso indirizzo che ha controllato. I siti gia' scritti come numero saltano quella
+    funzione: li deve rifiutare, con net.isIP, chi prepara la richiesta."""
+    if nome not in _SENZA_RINVII:
+        return None
+    attorno = _attorno(mod.tree, e)
+    funzioni = [f for a in e.args[1:] if (o := _un_dizionario(a, attorno)) is not None
+                and isinstance(chi := _campo(o, "lookup"), ast.Name) and not _parametro(chi.id, attorno)
+                and (f := _una_funzione(chi.id, mod)) is not None]
+    if len(funzioni) != 1 or not _rifiuta_le_reti_interne(funzioni[0], mod, pieno) \
+            or not _numeri_guardati(attorno, funzioni[0], mod, pieno):
+        return None
+    return Motivo(M_("la funzione data a lookup rifiuta gli indirizzi interni mentre si collega"), "", 0)
+
+
+def _attorno(albero: ast.Module, e: ast.AST) -> list[ast.AST]:
+    """Il file e le funzioni che contengono la chiamata, dalla piu' vicina."""
+    trovate: list[ast.AST] = [albero]
+    while (dentro := next((n for n in _qui(trovate[0]) if isinstance(n, _Funzione) and any(x is e for x in ast.walk(n))), None)) is not None:
+        trovate.insert(0, dentro)
+    return trovate
+
+
+def _qui(posto: ast.AST) -> Iterator[ast.AST]:
+    """I nodi di una funzione (o del file), senza entrare in quelle scritte dentro."""
+    da_fare = list(ast.iter_child_nodes(posto))
+    while da_fare:
+        n = da_fare.pop()
+        yield n
+        if not isinstance(n, _Funzione):
+            da_fare += ast.iter_child_nodes(n)
+
+
+def _parametro(nome: str, attorno: list[ast.AST]) -> bool:
+    return any(isinstance(f, _Funzione) and nome in {x.arg for x in ast.walk(f.args) if isinstance(x, ast.arg)} for f in attorno)
+
+
+def _un_dizionario(e: ast.expr, attorno: list[ast.AST]) -> ast.Dict | None:
+    """Le opzioni scritte li', o in una variabile che la chiamata vede, assegnata una volta sola e mai cambiata."""
+    if isinstance(e, ast.Name):
+        if _parametro(e.id, attorno):
+            return None
+        dati = [n.value for n in ast.walk(attorno[-1]) if isinstance(n, ast.Assign)
+                and any(isinstance(x, ast.Name) and x.id == e.id for t in n.targets for x in ast.walk(t))]   # anche `opzioni.lookup = ...`
+        if len(dati) != 1 or not any(getattr(n, "value", None) is dati[0] for posto in attorno for n in _qui(posto)):
+            return None
+        e = dati[0]
+    return e if isinstance(e, ast.Dict) and None not in e.keys else None   # `{ lookup, ...altro }`: altro puo' cambiarla
+
+
+def _una_funzione(nome: str, mod: Module) -> ast.FunctionDef | None:
+    tutte = [n for n in ast.walk(mod.tree) if isinstance(n, _Funzione) and n.name == nome]
+    return tutte[0] if len(tutte) == 1 and isinstance(tutte[0], ast.FunctionDef) else None
+
+
+def _numeri_guardati(attorno: list[ast.AST], risolve: ast.AST, mod: Module, pieno: Callable[[ast.expr], str]) -> bool:
+    """net.isIP sta nella funzione che fa la richiesta, o in ognuna di quelle che la chiamano (o in cio' che chiamano)."""
+    if len(attorno) < 2:
+        return False
+    esterne = [n for n in mod.tree.body if isinstance(n, _Funzione)]
+    chi: ast.AST = attorno[-2]
+    chiamate = {id(f): {_dotted(n.func) for n in ast.walk(f) if isinstance(n, ast.Call)} for f in esterne}
+
+    def guarda(f: ast.AST) -> bool:
+        insieme = [f, *(x for x in esterne if x.name in chiamate.get(id(f), ()) and x is not chi)]
+        return any(isinstance(n, ast.Call) and pieno(n.func).endswith("isIP") for x in insieme if x is not risolve for n in ast.walk(x))
+    if guarda(chi):
+        return True
+    chiamano = [f for f in esterne if f is not chi and getattr(chi, "name", None) in chiamate[id(f)]]
+    return bool(chiamano) and all(guarda(f) for f in chiamano)
+
+
+def _rifiuta_le_reti_interne(fn: ast.FunctionDef, mod: Module, pieno: Callable[[ast.expr], str]) -> bool:
+    """`lookup(host, { family: 4 }, (errore, trovati) => { if (trovati.some((i) => elenco.check(i.address))) return fine(errore) })`"""
+    cerca = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and pieno(n.func) == "dns.lookup"]
+    if len(cerca) != 1 or len(cerca[0].args) != 3 or not isinstance(cerca[0].args[2], ast.Name):
+        return False
+    risposta = _una_funzione(cerca[0].args[2].id, mod)
+    if risposta is None or len(risposta.args.args) < 2:
+        return False
+    opzioni = cerca[0].args[1]
+    if isinstance(opzioni, ast.Dict) and None in opzioni.keys:   # `{ family: 4, ...scelte }`: scelte puo' cambiarla
+        return False
+    famiglia = _campo(opzioni, "family") if isinstance(opzioni, ast.Dict) else opzioni
+    solo_4 = isinstance(famiglia, ast.Constant) and famiglia.value == 4
+    scritte = {n.value for n in ast.walk(mod.tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    if not (_RETI_INTERNE if solo_4 else _RETI_INTERNE | _RETI_INTERNE_6) <= scritte:
+        return False
+    elenchi = {t.id for n in ast.walk(mod.tree) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+               and pieno(n.value.func).endswith("BlockList") for t in n.targets if isinstance(t, ast.Name)}
+    trovati = risposta.args.args[1].arg
+    for passo in risposta.body:
+        if isinstance(passo, ast.If) and isinstance(passo.body[-1], (ast.Return, ast.Raise)) and any(
+                _nell_elenco(t, trovati, elenchi, mod, solo_4) for t in _alternative(passo.test)):
+            return not any(_usa(x, trovati) for x in passo.body)   # il ramo deve rifiutare, non consegnare l'indirizzo
+        if not isinstance(passo, (ast.If, ast.FunctionDef)) or (isinstance(passo, ast.If) and _usa(passo, trovati)):
+            return False   # l'indirizzo esce prima del controllo
+    return False
+
+
+def _alternative(test: ast.expr) -> list[ast.expr]:
+    """I pezzi di `a || b || c`: basta che uno sia vero perche' il ramo si prenda."""
+    return [x for v in test.values for x in _alternative(v)] if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) else [test]
+
+
+def _usa(passo: ast.stmt, nome: str) -> bool:
+    return any(isinstance(n, ast.Name) and n.id == nome for n in ast.walk(passo))
+
+
+def _nell_elenco(e: ast.expr, trovati: str, elenchi: set[str], mod: Module, solo_4: bool) -> bool:
+    """`elenco.check(indirizzo)`, o `indirizzi.some((i) => elenco.check(i.address))`."""
+    if not isinstance(e, ast.Call) or not isinstance(e.func, ast.Attribute) or not isinstance(e.func.value, ast.Name) or not e.args:
+        return False
+    di, primo = e.func.value.id, e.args[0]
+    if e.func.attr == "check":
+        return di in elenchi and _dotted(primo) == trovati and _della_famiglia(e, solo_4)
+    if e.func.attr != "some" or di != trovati or not isinstance(primo, ast.Name):
+        return False
+    prova = _una_funzione(primo.id, mod)
+    if prova is None or len(prova.args.args) != 1:
+        return False
+    fine = prova.body[-1]
+    return isinstance(fine, ast.Return) and isinstance(fine.value, ast.Call) and isinstance(fine.value.func, ast.Attribute) \
+        and fine.value.func.attr == "check" and _dotted(fine.value.func.value) in elenchi and bool(fine.value.args) \
+        and (_dotted(fine.value.args[0]) or "").rpartition(".")[2].partition("·")[0] == "address" and _della_famiglia(fine.value, solo_4)
+
+
+def _della_famiglia(controllo: ast.Call, solo_4: bool) -> bool:
+    """`check(indirizzo, "ipv6")` su un indirizzo IPv4 dice sempre di no."""
+    famiglia = controllo.args[1] if len(controllo.args) > 1 else ast.Constant("ipv4")
+    return isinstance(famiglia, ast.Constant) == solo_4 and (not solo_4 or getattr(famiglia, "value", None) == "ipv4")
 
 
 def _redirect(e: ast.AST, nome: str, metodo: str) -> Operazione | None:

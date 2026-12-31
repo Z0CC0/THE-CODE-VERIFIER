@@ -405,7 +405,7 @@
   "mancante": "missing",
   "senza impronta": "no checksum",
   "{tool}: nessuna versione pubblicata di {modulo}": "{tool}: no published version of {modulo}",
-  "{tool}: nessun file {pattern} nell'ultima versione di {repo}": "{tool}: no {pattern} file in the latest release of {repo}",
+  "{tool}: nessun file {pattern} nelle ultime versioni di {repo}": "{tool}: no {pattern} file in the latest releases of {repo}",
   "indirizzo non https rifiutato: {url}": "non-https address refused: {url}",
   "file troppo grande": "file too large",
   "{tool}: nome di modulo non valido": "{tool}: invalid module name",

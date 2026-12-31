@@ -185,7 +185,7 @@ def _controllo_v8(check: Path, cartella: Path) -> Path | None:
     """Il check.py della versione 8: TCV segue la 8 (conformance.json senza «spec»).
 
     Se il controllo trovato verifica un'altra versione (THE COMMAND e' passato alla 9 il 26/12/2026),
-    si prende quello della 8 dal tag v8.0.0 dello stesso repository, in una cartella provvisoria.
+    si prende quello della 8, che dal 30/12/2026 si chiama 0.1.0, dal suo tag, in una cartella provvisoria.
     """
     import re
     import subprocess
@@ -195,9 +195,12 @@ def _controllo_v8(check: Path, cartella: Path) -> Path | None:
         return check
     repo = check.parent.parent
     archivio = cartella / "v8.tar"
-    fatto = subprocess.run(["git", "-C", str(repo), "archive", "-o", str(archivio), "v8.0.0", "conformance"],
-                           capture_output=True, check=False)
-    if fatto.returncode or not archivio.is_file():
+    for tag in ("v0.1.0", "v8.0.0"):
+        fatto = subprocess.run(["git", "-C", str(repo), "archive", "-o", str(archivio), tag, "conformance"],
+                               capture_output=True, check=False)
+        if fatto.returncode == 0 and archivio.is_file():
+            break
+    else:
         return None
     with tarfile.open(archivio) as t:
         t.extractall(cartella, filter="data")
@@ -218,7 +221,7 @@ def test_this_project_passes_the_official_checker_when_available(monkeypatch, tm
     if not scelto:
         check = _controllo_v8(check, tmp_path)
         if check is None:
-            pytest.skip("il controllo di THE COMMAND e' di un'altra versione e manca il tag v8.0.0")
+            pytest.skip("il controllo di THE COMMAND e' di un'altra versione e manca il tag v0.1.0")
     monkeypatch.setenv("TCV_COMMAND_CHECK", str(check))
     findings, detail = _scan(ROOT)
     assert [(f.rule_id, f.message) for f in findings] == [] and "controllo ufficiale di THE COMMAND" in detail

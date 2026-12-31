@@ -113,6 +113,22 @@ def test_latest_risposte_sbagliate(monkeypatch):
         download.latest("gitleaks")
 
 
+def test_latest_senza_il_file_per_questo_sistema_prende_la_versione_prima(monkeypatch):
+    """Un programma puo' uscire senza il file per i Mac con chip Apple: si usa la versione di prima, mai una di prova."""
+    monkeypatch.setattr(download, "system", lambda: ("macos", "arm64"))
+    def versione(tag, *file, **altro):
+        base = f"https://github.com/lycheeverse/lychee/releases/download/{tag}/"
+        return {"tag_name": tag, "assets": [{"name": f, "digest": "sha256:" + "a" * 64, "browser_download_url": base + f} for f in file], **altro}
+    mac, altro = "lychee-aarch64-apple-darwin.tar.gz", "lychee-x86_64-apple-darwin.tar.gz"
+    tutte = [versione("v4", altro), versione("v3", mac, prerelease=True), versione("v2", mac, altro), versione("v1", mac)]
+    chiesti = []
+    monkeypatch.setattr(download, "_get", lambda url, accept="": chiesti.append(url) or json.dumps(
+        tutte[0] if url.endswith("/latest") else tutte).encode())
+    assert download.latest("lychee")["versione"] == "v2" and len(chiesti) == 2
+    tutte[0] = versione("v4", mac)
+    assert download.latest("lychee")["versione"] == "v4" and len(chiesti) == 3   # l'ultima ha il file: basta quella
+
+
 # ------------------------------------------------------------------ download: archivi e manifesto
 def test_tar_con_collegamento_rifiutato(tmp_path):
     buf = io.BytesIO()

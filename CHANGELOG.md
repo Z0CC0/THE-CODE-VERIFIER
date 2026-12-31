@@ -11,7 +11,7 @@ entry is the detail. The tag `vX.Y.Z` is pushed with Git after the commit.
 
 "Project A" and "project B" are two large private projects on which every version is tried.
 
-## [1.2.2] - 2026-12-30
+## [1.2.2] - 2026-12-31
 
 ### In short
 
@@ -23,6 +23,7 @@ TCV now catches the checks that look enough and are not, and everything the publ
 - **New license**: PolyForm Noncommercial 1.0.0 with additional terms. TCV can be changed and shared for free giving credit to Z0CC0; it cannot be sold.
 - **What it weighs**: the README has a table with memory, processor, graphics card and disk.
 - **Known limits**: checks on who may see what (authorization) are not covered yet, and one false alarm on a library (werkzeug) is known.
+- **Windows first**: this version was tried on Windows, and by the automatic checks on Linux. It has not been tried on a Mac yet.
 
 ### Added
 
@@ -1320,7 +1321,7 @@ Releases can be read in a few seconds: one sentence, a few points and the link t
 
 ## [0.1.9] - 2026-12-21
 
-Commit: 55ef845
+Commit: 7040492
 
 ### In short
 
@@ -1348,7 +1349,7 @@ First test with the real scanners on Windows: two defects found and fixed.
 
 ## [0.1.8] - 2026-12-21
 
-Commit: 7d3e831
+Commit: 384b514
 
 ### In short
 
@@ -1369,7 +1370,7 @@ THE CODE VERIFIER can also be used inside other repositories, in pull requests a
 
 ## [0.1.7] - 2026-12-21
 
-Commit: 61c0468
+Commit: ddf9695
 
 ### In short
 
@@ -1388,7 +1389,7 @@ The trend of the project over time, on a single page.
 
 ## [0.1.6] - 2026-12-21
 
-Commit: 557a00b
+Commit: 4e1142a
 
 ### In short
 
@@ -1410,7 +1411,7 @@ Dependencies under control: licenses, suspicious names and a complete inventory.
 
 ## [0.1.5] - 2026-12-21
 
-Commit: 5a513b8
+Commit: e67debc
 
 ### In short
 
@@ -1435,7 +1436,7 @@ Python code read all together: errors between different files and dead code.
 
 ## [0.1.4] - 2026-12-21
 
-Commit: fcb90f3
+Commit: f8dcaed
 
 ### In short
 
@@ -1455,7 +1456,7 @@ Here come the checks on logic errors, the ones security scanners do not see.
 
 ## [0.1.3] - 2026-12-21
 
-Commit: 20027ef
+Commit: a353283
 
 ### In short
 
@@ -1471,7 +1472,7 @@ The missing tools are installed with one command.
 
 ## [0.1.2] - 2026-12-21
 
-Commit: 4cddee1
+Commit: ce76a6f
 
 ### In short
 
@@ -1491,7 +1492,7 @@ Findings are reviewed only once: the verdict holds until the code changes.
 
 ## [0.1.1] - 2026-12-21
 
-Commit: b750b60
+Commit: 8c6094b
 
 ### In short
 
@@ -1526,7 +1527,7 @@ From a collector of scanners to a complete tool: faster, with eight new tools an
 
 ## [0.1.0] - 2026-12-21
 
-Commit: d2fb216
+Commit: 843aa2a
 
 ### In short
 
